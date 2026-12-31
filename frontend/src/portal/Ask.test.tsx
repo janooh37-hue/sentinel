@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
@@ -274,9 +274,180 @@ it('does not clear a newer draft of the same form when an older submission finis
     await Promise.resolve()
   })
   expect(screen.getByLabelText('My new mobile number')).toHaveValue('0509999999')
+  expect(
+    await screen.findByText('The office received your earlier answers. Your changes have not been sent.'),
+  ).toBeInTheDocument()
   await user.click(screen.getByRole('button', { name: 'Back' }))
   await user.click(await screen.findByRole('button', { name: 'Add my mobile' }))
   expect(await screen.findByLabelText('My new mobile number')).toHaveValue('0509999999')
+})
+
+it('keeps newer edits visible and says the earlier answers were received', async () => {
+  const user = userEvent.setup()
+  vi.spyOn(portal, 'me').mockResolvedValue({ ...ME, mobile_hint: null })
+  let finish!: (request: MyRequest) => void
+  const sending = vi.spyOn(portal, 'askMobile').mockReturnValue(
+    new Promise<MyRequest>((resolve) => {
+      finish = resolve
+    }),
+  )
+  render(<PortalApp />)
+  await user.click(await screen.findByRole('button', { name: 'Add my mobile' }))
+  const input = await screen.findByLabelText('My new mobile number')
+  await user.type(input, '0501234567')
+  await user.click(screen.getByRole('button', { name: 'Send to the office' }))
+  expect(sending).toHaveBeenCalledWith('0501234567')
+  await user.clear(input)
+  await user.type(input, '0509999999')
+
+  await act(async () => {
+    finish({ id: 1, kind: 'mobile', status: 'pending', created_at: '2026-12-31T08:00:00' })
+    await Promise.resolve()
+  })
+  expect(screen.queryByRole('heading', { name: 'Sent to the office' })).not.toBeInTheDocument()
+  expect(screen.getByLabelText('My new mobile number')).toHaveValue('0509999999')
+  expect(
+    await screen.findByText('The office received your earlier answers. Your changes have not been sent.'),
+  ).toBeInTheDocument()
+
+  await user.click(screen.getByRole('button', { name: 'Back' }))
+  await user.click(await screen.findByRole('button', { name: 'Add my mobile' }))
+  expect(await screen.findByLabelText('My new mobile number')).toHaveValue('0509999999')
+  expect(
+    screen.getByText('The office received your earlier answers. Your changes have not been sent.'),
+  ).toBeInTheDocument()
+})
+
+it('keeps a paper picture selected while it is processing across Back and Forward', async () => {
+  const user = userEvent.setup()
+  vi.spyOn(portal, 'me').mockResolvedValue(ME)
+  vi.spyOn(portal, 'services').mockResolvedValue([TRANSFER])
+  const ask = vi.spyOn(portal, 'ask').mockResolvedValue(SENT_REQUEST)
+  let finish!: (blob: Blob) => void
+  vi.mocked(shrinkPhoto).mockImplementationOnce(
+    () => new Promise<Blob>((resolve) => {
+      finish = resolve
+    }),
+  )
+  render(<PortalApp />)
+  await user.click(await screen.findByRole('button', { name: 'All services' }))
+  await user.click(await screen.findByRole('button', { name: /Move my salary to another bank/ }))
+  await user.type(await screen.findByLabelText('Name of the new bank'), 'New Bank')
+  await user.type(screen.getByLabelText(/New account/), '070331234567890123456')
+  await user.upload(
+    screen.getByLabelText('Choose a file: IBAN certificate from the new bank'),
+    new File(['jpeg'], 'letter.jpg', { type: 'image/jpeg' }),
+  )
+  expect(await screen.findByRole('img', { name: 'Your photo' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Send to the office' })).toBeDisabled()
+
+  await user.click(screen.getByRole('button', { name: 'Back' }))
+  await waitFor(() => expect(window.location.hash).toBe('#services'))
+  act(() => {
+    window.history.forward()
+  })
+  expect(await screen.findByLabelText('Name of the new bank')).toHaveValue('New Bank')
+  expect(await screen.findByRole('img', { name: 'Your photo' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Send to the office' })).toBeDisabled()
+
+  const resized = new File(['small jpeg'], 'letter.jpg', { type: 'image/jpeg' })
+  await act(async () => {
+    finish(resized)
+    await Promise.resolve()
+  })
+  await user.click(screen.getByRole('checkbox', { name: /I do not have one/ }))
+  const send = screen.getByRole('button', { name: 'Send to the office' })
+  expect(send).toBeEnabled()
+  await user.click(send)
+  expect(await screen.findByRole('heading', { name: 'Sent to the office' })).toBeInTheDocument()
+  expect(ask).toHaveBeenCalledWith(
+    'salary_transfer',
+    { bank_name: 'New Bank', iban: 'AE070331234567890123456' },
+    [['iban_letter', resized]],
+    ['old_bank_clearance'],
+  )
+})
+
+it('keeps a new photo while it is processing across Back and Forward', async () => {
+  const user = userEvent.setup()
+  window.location.hash = 'photo'
+  vi.spyOn(portal, 'me').mockResolvedValue(ME)
+  const ask = vi.spyOn(portal, 'askPhoto').mockResolvedValue(SENT_REQUEST)
+  let finish!: (blob: Blob) => void
+  vi.mocked(shrinkPhoto).mockImplementationOnce(
+    () => new Promise<Blob>((resolve) => {
+      finish = resolve
+    }),
+  )
+  render(<PortalApp />)
+  await user.upload(
+    await screen.findByLabelText('Choose a picture: My photo'),
+    new File(['jpeg'], 'me.jpg', { type: 'image/jpeg' }),
+  )
+  expect(await screen.findByRole('img', { name: 'Your photo' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Send to the office' })).toBeDisabled()
+
+  await user.click(screen.getByRole('button', { name: 'Back' }))
+  await waitFor(() => expect(window.location.hash).toBe(''))
+  act(() => {
+    window.history.forward()
+  })
+  expect(await screen.findByRole('img', { name: 'Your photo' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Send to the office' })).toBeDisabled()
+
+  const resized = new File(['small jpeg'], 'me.jpg', { type: 'image/jpeg' })
+  await act(async () => {
+    finish(resized)
+    await Promise.resolve()
+  })
+  const send = screen.getByRole('button', { name: 'Send to the office' })
+  expect(send).toBeEnabled()
+  await user.click(send)
+  expect(await screen.findByRole('heading', { name: 'Sent to the office' })).toBeInTheDocument()
+  expect(ask).toHaveBeenCalledWith(resized)
+})
+
+it('keeps a document picture while it is processing across Back and Forward', async () => {
+  const user = userEvent.setup()
+  window.location.hash = 'document/passport'
+  vi.spyOn(portal, 'me').mockResolvedValue(ME)
+  const sendDocument = vi.spyOn(portal, 'sendDocument').mockResolvedValue(SENT_REQUEST)
+  let finish!: (blob: Blob) => void
+  vi.mocked(shrinkPhoto).mockImplementationOnce(
+    () => new Promise<Blob>((resolve) => {
+      finish = resolve
+    }),
+  )
+  render(<PortalApp />)
+  await user.upload(
+    await screen.findByLabelText('Choose a file: Passport'),
+    new File(['jpeg'], 'passport.jpg', { type: 'image/jpeg' }),
+  )
+  fireEvent.change(screen.getByLabelText('2. Expiry date written on it'), { target: { value: '2028-01-01' } })
+  await user.type(screen.getByLabelText('3. The new passport number'), 'A1234567')
+  expect(await screen.findByRole('img', { name: 'Your photo' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Send to the office' })).toBeDisabled()
+
+  await user.click(screen.getByRole('button', { name: 'Back' }))
+  await waitFor(() => expect(window.location.hash).toBe(''))
+  act(() => {
+    window.history.forward()
+  })
+  expect(await screen.findByLabelText('2. Expiry date written on it')).toHaveValue('2028-01-01')
+  expect(screen.getByLabelText('3. The new passport number')).toHaveValue('A1234567')
+  expect(await screen.findByRole('img', { name: 'Your photo' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Send to the office' })).toBeDisabled()
+
+  const resized = new File(['small jpeg'], 'passport.jpg', { type: 'image/jpeg' })
+  await act(async () => {
+    finish(resized)
+    await Promise.resolve()
+  })
+  const send = screen.getByRole('button', { name: 'Send to the office' })
+  expect(send).toBeEnabled()
+  await user.click(send)
+  expect(await screen.findByRole('heading', { name: 'Sent to the office' })).toBeInTheDocument()
+  expect(sendDocument).toHaveBeenCalledWith('passport', '2028-01-01', 'A1234567', resized)
 })
 
 it('keeps the draft when the office could not save the request', async () => {

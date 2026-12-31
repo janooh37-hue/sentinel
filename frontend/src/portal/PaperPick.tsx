@@ -1,7 +1,5 @@
-import { useEffect, useRef } from 'react'
 import { Camera, FileText, FolderOpen } from 'lucide-react'
 
-import { shrinkPhoto } from '@/lib/shrinkPhoto'
 import { useTouchDevice } from '@/lib/useTouchDevice'
 
 import { usePage } from './page'
@@ -10,6 +8,8 @@ import { BlobImage } from './parts'
 export interface Picked {
   blob: Blob
   name: string
+  /** A picture still waiting to be made smaller before sending. */
+  pending?: boolean
 }
 
 const isPdf = (file: Blob, name: string) => file.type === 'application/pdf' || /\.pdf$/i.test(name)
@@ -20,57 +20,18 @@ export function PaperPick({
   picked,
   onPick,
   portrait = false,
-  onProcessing,
 }: {
   label: string
   picked: Picked | null
   onPick: (picked: Picked) => void
   portrait?: boolean
-  onProcessing?: (processing: boolean) => void
 }) {
   const { s } = usePage()
   const touch = useTouchDevice()
-  const latest = useRef(0)
-  const mounted = useRef(true)
-  const processing = useRef(false)
-  const notify = useRef(onProcessing)
   const image = picked && !isPdf(picked.blob, picked.name) ? picked.blob : null
-
-  useEffect(() => {
-    notify.current = onProcessing
-  }, [onProcessing])
-
-  useEffect(() => {
-    mounted.current = true
-    return () => {
-      mounted.current = false
-      if (processing.current) {
-        processing.current = false
-        notify.current?.(false)
-      }
-    }
-  }, [])
-
-  const setProcessing = (value: boolean) => {
-    if (processing.current === value) return
-    processing.current = value
-    notify.current?.(value)
-  }
-
   const take = (file: File | undefined) => {
     if (!file) return
-    const token = ++latest.current
-    if (isPdf(file, file.name)) {
-      setProcessing(false)
-      onPick({ blob: file, name: file.name })
-      return
-    }
-    setProcessing(true)
-    void shrinkPhoto(file, 2000).then((blob) => {
-      if (!mounted.current || token !== latest.current) return
-      setProcessing(false)
-      onPick({ blob, name: file.name })
-    })
+    onPick({ blob: file, name: file.name, pending: !isPdf(file, file.name) })
   }
   return (
     <div role="group" aria-label={label} className="space-y-3">

@@ -24,6 +24,8 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 
+import { shrinkPhoto } from '@/lib/shrinkPhoto'
+
 import { portal, type DocType, type Me, type Service, type ServiceField, type ServicePaper } from './api'
 import { PaperPick, type Picked } from './PaperPick'
 import { FIELD, useLoad, usePage, useSend } from './page'
@@ -42,30 +44,91 @@ const ICONS: Record<string, LucideIcon> = {
   other: MessageCircleQuestion,
 }
 
+interface DraftSnapshot {
+  drafts: Map<string, unknown>
+  earlier: Set<string>
+}
+
 interface DraftStore {
+  drafts: Map<string, unknown>
+  earlier: Set<string>
   read<T>(key: string): T | undefined
-  write<T>(key: string, value: T): void
+  update<T>(key: string, change: (now: T | undefined) => T | undefined): void
   clear(key: string, submitted: unknown): void
+  markEarlier(key: string): void
+  resize<T>(
+    key: string,
+    pending: Picked,
+    apply: (draft: T | undefined, blob: Blob) => T | undefined,
+  ): void
 }
 
 const Drafts = createContext<DraftStore | null>(null)
 
 /** Unfinished forms, kept in memory above the route switch while this session stays open. */
 export function RequestDrafts({ children }: { children: ReactNode }) {
-  const saved = useRef(new Map<string, unknown>())
+  const [snapshot, setSnapshot] = useState<DraftSnapshot>(() => ({
+    drafts: new Map(),
+    earlier: new Set(),
+  }))
+  const saved = useRef<DraftSnapshot>(snapshot)
+  const active = useRef(true)
+  useEffect(() => {
+    active.current = true
+    return () => {
+      active.current = false
+    }
+  }, [])
   const store = useMemo<DraftStore>(
     () => ({
+      drafts: snapshot.drafts,
+      earlier: snapshot.earlier,
       read<T>(key: string): T | undefined {
-        return saved.current.get(key) as T | undefined
+        return saved.current.drafts.get(key) as T | undefined
       },
-      write<T>(key: string, value: T): void {
-        saved.current.set(key, value)
+      update<T>(key: string, change: (now: T | undefined) => T | undefined): void {
+        const current = saved.current.drafts.get(key) as T | undefined
+        const next = change(current)
+        if (next === current) return
+        const drafts = new Map(saved.current.drafts)
+        drafts.set(key, next)
+        saved.current = { ...saved.current, drafts }
+        setSnapshot(saved.current)
       },
       clear(key: string, submitted: unknown): void {
-        if (saved.current.get(key) === submitted) saved.current.delete(key)
+        if (saved.current.drafts.get(key) !== submitted) return
+        const drafts = new Map(saved.current.drafts)
+        drafts.delete(key)
+        const earlier = new Set(saved.current.earlier)
+        earlier.delete(key)
+        saved.current = { drafts, earlier }
+        setSnapshot(saved.current)
+      },
+      markEarlier(key: string): void {
+        if (saved.current.earlier.has(key)) return
+        const earlier = new Set(saved.current.earlier)
+        earlier.add(key)
+        saved.current = { ...saved.current, earlier }
+        setSnapshot(saved.current)
+      },
+      resize<T>(
+        key: string,
+        pending: Picked,
+        apply: (draft: T | undefined, blob: Blob) => T | undefined,
+      ): void {
+        void shrinkPhoto(pending.blob, 2000).then((blob) => {
+          if (!active.current) return
+          const current = saved.current.drafts.get(key) as T | undefined
+          const next = apply(current, blob)
+          if (next === current) return
+          const drafts = new Map(saved.current.drafts)
+          drafts.set(key, next)
+          saved.current = { ...saved.current, drafts }
+          setSnapshot(saved.current)
+        })
       },
     }),
-    [],
+    [snapshot],
   )
   return <Drafts.Provider value={store}>{children}</Drafts.Provider>
 }
@@ -78,23 +141,31 @@ function useDrafts(): DraftStore {
 
 const draftKey = (me: Me, form: string): string => `${me.employee_id}:${form}`
 
-function useDraft<T>(key: string, initial: () => T): [T, (next: T | ((now: T) => T)) => void] {
+type ResizeDraft<T> = (pending: Picked, apply: (draft: T | undefined, blob: Blob) => T | undefined) => void
+
+function useDraft<T>(
+  key: string,
+  initial: () => T,
+): [T, (next: T | ((now: T) => T)) => void, ResizeDraft<T>] {
   const store = useDrafts()
-  const [value, setValue] = useState<T>(() => {
-    const saved = store.read<T>(key)
-    return saved === undefined ? initial() : saved
-  })
-  const latest = useRef(value)
+  const saved = store.read<T>(key)
+  const value = saved === undefined ? initial() : saved
   const set = useCallback(
     (next: T | ((now: T) => T)) => {
-      const updated = typeof next === 'function' ? (next as (now: T) => T)(latest.current) : next
-      latest.current = updated
-      store.write(key, updated)
-      setValue(updated)
+      store.update<T>(key, (current) => {
+        const now = current === undefined ? initial() : current
+        return typeof next === 'function' ? (next as (now: T) => T)(now) : next
+      })
     },
-    [key, store],
+    [store, key, initial],
   )
-  return [value, set]
+  const resize = useCallback(
+    (pending: Picked, apply: (draft: T | undefined, blob: Blob) => T | undefined) => {
+      store.resize(key, pending, apply)
+    },
+    [store, key],
+  )
+  return [value, set, resize]
 }
 
 function useAsk(me: Me, form: string) {
@@ -109,13 +180,19 @@ function useAsk(me: Me, form: string) {
     }
   }, [])
   const key = draftKey(me, form)
+  const sentEarlier = drafts.earlier.has(key)
   return {
     ...send,
+    sentEarlier,
     // Replaces the form in the history, so "back" never returns to a form already sent.
     submit: async (work: () => Promise<unknown>) => {
       if (send.busy) return
       const submitted = drafts.read(key)
       if (!(await send.run(work))) return
+      if (drafts.read(key) !== submitted) {
+        drafts.markEarlier(key)
+        return
+      }
       drafts.clear(key, submitted)
       // A response for a screen the employee already left must not close the screen now open.
       if (!mounted.current || window.location.hash.slice(1) !== form) return
@@ -209,15 +286,13 @@ interface ServiceDraft {
 function ServiceForm({ me, service }: { me: Me; service: Service }) {
   const { s } = usePage()
   const form = `ask/${service.key}`
-  const { busy, problem, submit } = useAsk(me, form)
-  const [draft, setDraft] = useDraft<ServiceDraft>(draftKey(me, form), () => ({
+  const { busy, problem, submit, sentEarlier } = useAsk(me, form)
+  const [draft, setDraft, resize] = useDraft<ServiceDraft>(draftKey(me, form), () => ({
     values: Object.fromEntries(service.fields.map((field) => [field.key, START[field.key] ?? ''])),
     papers: {},
     lacking: [],
   }))
   const { values, papers, lacking } = draft
-  const [shrinking, setShrinking] = useState<Record<string, boolean>>({})
-  const pending = Object.values(shrinking).some(Boolean)
   const set = (key: string, value: string) =>
     setDraft((now) => ({
       ...now,
@@ -230,8 +305,15 @@ function ServiceForm({ me, service }: { me: Me; service: Service }) {
           : {}),
       },
     }))
-  const pickPaper = (key: string, picked: Picked) =>
-    setDraft((now) => ({ ...now, papers: { ...now.papers, [key]: picked } }))
+  const pickPaper = (paperKey: string, picked: Picked) => {
+    setDraft((now) => ({ ...now, papers: { ...now.papers, [paperKey]: picked } }))
+    if (picked.pending) {
+      resize(picked, (draft, blob) => {
+        if (!draft || draft.papers[paperKey] !== picked) return draft
+        return { ...draft, papers: { ...draft.papers, [paperKey]: { blob, name: picked.name } } }
+      })
+    }
+  }
   const setMissing = (key: string, missing: boolean) =>
     setDraft((now) => ({
       ...now,
@@ -239,6 +321,7 @@ function ServiceForm({ me, service }: { me: Me; service: Service }) {
     }))
 
   const asked = service.papers.filter((paper) => !paper.only_if || values[paper.only_if[0]] === paper.only_if[1])
+  const pending = asked.some((paper) => papers[paper.key]?.pending)
   const lacks = (paper: ServicePaper) => paper.may_lack && lacking.includes(paper.key)
   const start = values['start_date']
   const end = values['end_date']
@@ -261,7 +344,7 @@ function ServiceForm({ me, service }: { me: Me; service: Service }) {
             Object.fromEntries(Object.entries(values).filter(([, value]) => value.trim())),
             asked.flatMap((paper) => {
               const picked = papers[paper.key]
-              return picked && !lacks(paper) ? [[paper.key, picked.blob] as const] : []
+              return picked && !picked.pending && !lacks(paper) ? [[paper.key, picked.blob] as const] : []
             }),
             asked.filter(lacks).map((paper) => paper.key),
           ),
@@ -299,9 +382,6 @@ function ServiceForm({ me, service }: { me: Me; service: Service }) {
               label={s.papers[paper.key] ?? ''}
               picked={papers[paper.key] ?? null}
               onPick={(picked) => pickPaper(paper.key, picked)}
-              onProcessing={(processing) =>
-                setShrinking((now) => ({ ...now, [paper.key]: processing }))
-              }
             />
           )}
           {paper.may_lack && (
@@ -318,8 +398,19 @@ function ServiceForm({ me, service }: { me: Me; service: Service }) {
         </section>
       ))}
       <Problem code={problem} />
+      <EarlierSent sent={sentEarlier} />
       <BigButton type="submit" busy={busy} disabled={!complete}>{s.send}</BigButton>
     </form>
+  )
+}
+
+function EarlierSent({ sent }: { sent: boolean }) {
+  const { s } = usePage()
+  if (!sent) return null
+  return (
+    <p role="status" className="rounded-xl border-2 border-success/40 bg-success-soft p-4 font-medium">
+      {s.sentEarlier}
+    </p>
   )
 }
 
@@ -399,7 +490,7 @@ function OneField({
 export function ChangeMobile({ me }: { me: Me }) {
   const { s } = usePage()
   const form = 'mobile'
-  const { busy, problem, submit } = useAsk(me, form)
+  const { busy, problem, submit, sentEarlier } = useAsk(me, form)
   const [draft, setDraft] = useDraft<{ value: string }>(draftKey(me, form), () => ({ value: '' }))
   const value = draft.value
   return (
@@ -417,6 +508,7 @@ export function ChangeMobile({ me }: { me: Me }) {
         className={`${FIELD} font-semibold`}
       />
       <Problem code={problem} />
+      <EarlierSent sent={sentEarlier} />
       <BigButton
         busy={busy}
         disabled={value.replace(/\D/g, '').length < 7}
@@ -431,10 +523,21 @@ export function ChangeMobile({ me }: { me: Me }) {
 export function ChangePhoto({ me }: { me: Me }) {
   const { s } = usePage()
   const form = 'photo'
-  const { busy, problem, submit } = useAsk(me, form)
-  const [draft, setDraft] = useDraft<{ photo: Picked | null }>(draftKey(me, form), () => ({ photo: null }))
+  const { busy, problem, submit, sentEarlier } = useAsk(me, form)
+  const [draft, setDraft, resize] = useDraft<{ photo: Picked | null }>(draftKey(me, form), () => ({
+    photo: null,
+  }))
   const photo = draft.photo
-  const [shrinking, setShrinking] = useState(false)
+  const pending = !!photo?.pending
+  const pickPhoto = (picked: Picked) => {
+    setDraft({ photo: picked })
+    if (picked.pending) {
+      resize(picked, (draft, blob) => {
+        if (!draft || draft.photo !== picked) return draft
+        return { ...draft, photo: { blob, name: picked.name } }
+      })
+    }
+  }
   return (
     <Screen title={s.myPhoto}>
       {me.photo_version && !photo && (
@@ -445,18 +548,13 @@ export function ChangePhoto({ me }: { me: Me }) {
         />
       )}
       <p>{s.photoAdvice}</p>
-      <PaperPick
-        portrait
-        label={s.myPhoto}
-        picked={photo}
-        onPick={(picked) => setDraft({ photo: picked })}
-        onProcessing={setShrinking}
-      />
+      <PaperPick portrait label={s.myPhoto} picked={photo} onPick={pickPhoto} />
       <Problem code={problem} />
+      <EarlierSent sent={sentEarlier} />
       <BigButton
         busy={busy}
-        disabled={!photo || shrinking}
-        onClick={() => photo && !shrinking && void submit(() => portal.askPhoto(photo.blob))}
+        disabled={!photo || pending}
+        onClick={() => photo && !pending && void submit(() => portal.askPhoto(photo.blob))}
       >
         {s.send}
       </BigButton>
@@ -467,13 +565,22 @@ export function ChangePhoto({ me }: { me: Me }) {
 export function SendDocument({ me, doc }: { me: Me; doc: DocType }) {
   const { s } = usePage()
   const form = `document/${doc}`
-  const { busy, problem, submit } = useAsk(me, form)
-  const [draft, setDraft] = useDraft<{ paper: Picked | null; expiry: string; number: string }>(
+  const { busy, problem, submit, sentEarlier } = useAsk(me, form)
+  const [draft, setDraft, resize] = useDraft<{ paper: Picked | null; expiry: string; number: string }>(
     draftKey(me, form),
     () => ({ paper: null, expiry: '', number: '' }),
   )
   const { paper, expiry, number } = draft
-  const [shrinking, setShrinking] = useState(false)
+  const pending = !!paper?.pending
+  const pickPaper = (picked: Picked) => {
+    setDraft((now) => ({ ...now, paper: picked }))
+    if (picked.pending) {
+      resize(picked, (draft, blob) => {
+        if (!draft || draft.paper !== picked) return draft
+        return { ...draft, paper: { blob, name: picked.name } }
+      })
+    }
+  }
   const label = s.docs[doc]
   // A renewed passport has a new number; an Emirates ID keeps its number for life.
   const asksNumber = doc === 'passport' || !me.documents.find((one) => one.doc_type === doc)?.on_file
@@ -482,12 +589,7 @@ export function SendDocument({ me, doc }: { me: Me; doc: DocType }) {
     <Screen title={s.photoTitle(label)}>
       <section className="space-y-3">
         <h2 className="font-semibold">{s.photoStep}</h2>
-        <PaperPick
-          label={label}
-          picked={paper}
-          onPick={(picked) => setDraft((now) => ({ ...now, paper: picked }))}
-          onProcessing={setShrinking}
-        />
+        <PaperPick label={label} picked={paper} onPick={pickPaper} />
       </section>
       <label className="block font-semibold">
         {s.expiryStep}
@@ -516,11 +618,12 @@ export function SendDocument({ me, doc }: { me: Me; doc: DocType }) {
         </label>
       )}
       <Problem code={problem} />
+      <EarlierSent sent={sentEarlier} />
       <BigButton
         busy={busy}
-        disabled={!paper || !expiry || (asksNumber && !enough) || shrinking}
+        disabled={!paper || pending || !expiry || (asksNumber && !enough)}
         onClick={() =>
-          paper && !shrinking && void submit(() => portal.sendDocument(doc, expiry, asksNumber ? number : '', paper.blob))
+          paper && !pending && void submit(() => portal.sendDocument(doc, expiry, asksNumber ? number : '', paper.blob))
         }
       >
         {s.send}
