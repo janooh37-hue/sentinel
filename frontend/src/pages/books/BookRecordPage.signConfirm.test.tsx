@@ -546,9 +546,9 @@ describe('BookRecordPage — sign confirmation, Arabic wording', () => {
     vi.mocked(api.getBook).mockResolvedValue(pendingFixture() as never)
     renderRecord(makeQc())
 
-    await userEvent.click(await screen.findByRole('button', { name: 'التوقيع والموافقة' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'التوقيع' }))
     const dialog = await screen.findByRole('dialog')
-    expect(within(dialog).getByText('توقيع هذا السجل والموافقة عليه؟')).toBeVisible()
+    expect(within(dialog).getByText('توقيع هذا السجل؟')).toBeVisible()
     // Reference and subject are present; the copy states what signing DOES
     // (applies the signature) without an unsupported irreversibility claim.
     expect(within(dialog).getByText(/GS-0048/)).toBeVisible()

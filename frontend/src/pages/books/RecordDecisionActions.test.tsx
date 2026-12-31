@@ -88,6 +88,6 @@ describe('RecordDecisionActions (Arabic)', () => {
 
     expect(screen.getByRole('button', { name: 'إعادة للتعديل' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'رفض' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'التوقيع والموافقة' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'التوقيع' })).toBeInTheDocument()
   })
 })
