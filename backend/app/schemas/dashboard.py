@@ -30,6 +30,7 @@ DASHBOARD_WIDGET_IDS = (
     "permits",
     "store_expiring",
     "store_low_stock",
+    "today",
     "punch_log",
 )
 DASHBOARD_QUICK_ACTION_IDS = (
@@ -74,6 +75,7 @@ DashboardWidgetId = Literal[
     "permits",
     "store_expiring",
     "store_low_stock",
+    "today",
     "punch_log",
 ]
 DashboardQuickActionId = Literal[

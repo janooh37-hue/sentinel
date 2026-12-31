@@ -38,17 +38,17 @@ export const bookPostNoticesKey = ['book-post', 'notices'] as const
 
 /** The cached queries each count stands for; only these refetch when it changes. */
 const QUERIES_BY_COUNT: Record<Key, readonly (readonly string[])[]> = {
-  approvals: [['books', 'approval-summary'], ['books', 'awaiting']],
-  decisions: [['notifications', 'decisions'], ['books', 'approval-log']],
+  approvals: [['books', 'approval-summary'], ['books', 'awaiting'], ['today']],
+  decisions: [['notifications', 'decisions'], ['books', 'approval-log'], ['today']],
   leaves: [['leaves-list', 'awaiting-return-count']],
-  scans: [['scan-inbox', 'count']],
+  scans: [['scan-inbox', 'count'], ['today']],
   emails: [['ledger', 'unread-recent'], ['ledger-unread-count']],
   monthly_reviews: [['inmate-register', 'awaiting-close']],
   monthly_approvals: [['inmate-register', 'awaiting-close']],
   inbox: [['books', 'inbox-summary']],
   feedback_mine: [FEEDBACK_MINE_KEY],
   feedback_inbox: [FEEDBACK_INBOX_KEY],
-  book_post: [bookPostNoticesKey, ['book-post', 'list'], ['book-post', 'message']],
+  book_post: [bookPostNoticesKey, ['book-post', 'list'], ['book-post', 'message'], ['today']],
 }
 
 export function useNotificationStream(enabled = true, { pushEnabled = enabled }: { pushEnabled?: boolean } = {}): void {
