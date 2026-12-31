@@ -11,7 +11,7 @@ const PORTAL_QUERY_PREFIXES = [
   'employee-requests',
   'employee-page-link',
   'employee-page-readiness',
-  'employee-request-decline-draft',
+  'employee-request-answer-draft',
   'employee-page-invite-draft',
   'employee-page-revoke',
 ] as const

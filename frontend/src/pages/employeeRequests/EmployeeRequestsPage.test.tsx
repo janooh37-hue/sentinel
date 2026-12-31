@@ -240,6 +240,25 @@ it('approves one phone by the number the employee reads out, never showing it', 
   expect(accept).toHaveBeenCalledWith(5, false, '4821')
 })
 
+it('keeps typed approval digits across Back and filters, then clears them on approval', async () => {
+  const user = userEvent.setup()
+  const phone: EmployeeRequest = { ...request, kind: 'sign_in', details: {}, files: [], needs_identity: false }
+  vi.spyOn(api, 'acceptEmployeeRequest').mockResolvedValue({ ...phone, status: 'accepted' })
+  show(phone)
+  const label = '4 digits from the employee’s phone'
+  await user.type(await screen.findByLabelText(label), '٤٨٢١')
+  await user.click(screen.getByRole('link', { name: 'Huda Kareem' }))
+  await user.click(await screen.findByRole('link', { name: 'Back to requests' }))
+  expect(await screen.findByLabelText(label)).toHaveValue('4821')
+  vi.mocked(api.listEmployeeRequests).mockImplementation(async status => ({ items: status === 'pending' ? [phone] : [] }))
+  await user.click(screen.getByRole('button', { name: 'Accepted' }))
+  await screen.findByText('No requests here.')
+  await user.click(screen.getByRole('button', { name: 'Waiting' }))
+  expect(await screen.findByLabelText(label)).toHaveValue('4821')
+  await user.click(screen.getByRole('button', { name: 'Approve this phone' }))
+  await waitFor(() => expect(screen.getByLabelText(label)).toHaveValue(''))
+})
+
 it('shows a new profile photo beside the one it replaces', async () => {
   show({
     ...request, kind: 'profile', details: { field: 'photo' }, files: [{ key: 'photo', is_pdf: false }],

@@ -28,10 +28,10 @@ import { cn, normalizeDigits } from '@/lib/utils'
 
 type Details = Record<string, string | null | undefined>
 type Prefill = Record<string, string | null | undefined>
-type DeclineDraft = { declining: boolean; reason: string }
+type AnswerDraft = { declining: boolean; reason: string; match: string }
 type ReadinessData = { staff: number; ready: number; cannot: string[]; id_only: string[]; code_only: string[] }
-const EMPTY_DECLINE: DeclineDraft = { declining: false, reason: '' }
-const DECLINE_DRAFT = 'employee-request-decline-draft'
+const EMPTY_ANSWER: AnswerDraft = { declining: false, reason: '', match: '' }
+const ANSWER_DRAFT = 'employee-request-answer-draft'
 const INVITE_DRAFT = 'employee-page-invite-draft'
 const MAX_PAGE = 2_147_483_647
 const FILTERS: (EmployeeRequestStatus | undefined)[] = ['pending', 'accepted', 'declined', undefined]
@@ -260,13 +260,12 @@ function RequestRow({ request, visit }: {
   const ownerId = user?.id
   const stillOwner = () =>
     accountOf(qc) === ownerId && qc.getQueryData<string[]>(['my-capabilities'])?.includes(PORTAL_ACCESS) === true
-  const draftKey = useMemo(() => [DECLINE_DRAFT, ownerId, request.id] as const, [ownerId, request.id])
-  const { value: draft, set: setDraft, clear: clearDraft } = useSessionDraft<DeclineDraft>(draftKey, EMPTY_DECLINE)
-  const { declining, reason } = draft
+  const draftKey = useMemo(() => [ANSWER_DRAFT, ownerId, request.id] as const, [ownerId, request.id])
+  const { value: draft, set: setDraft, clear: clearDraft } = useSessionDraft(draftKey, EMPTY_ANSWER)
+  const { declining, reason, match } = draft
   const actionKey = useMemo(() => ['employee-request-action', ownerId, request.id], [ownerId, request.id])
   const busy = useIsMutating({ mutationKey: actionKey }) > 0
   const [confirmedPhone, setConfirmedPhone] = useState<string | null | undefined>(undefined)
-  const [match, setMatch] = useState('')
   const isAr = i18n.language.startsWith('ar')
   const d = request.details as Details
   const phone = request.call_mobile ?? null
@@ -483,7 +482,9 @@ function RequestRow({ request, visit }: {
                 maxLength={4}
                 className="mt-1 w-28 font-mono text-base tracking-widest"
                 value={match}
-                onChange={(event) => setMatch(normalizeDigits(event.target.value).replace(/\D/g, '').slice(0, 4))}
+                onChange={(event) => setDraft({
+                  ...draft, match: normalizeDigits(event.target.value).replace(/\D/g, '').slice(0, 4),
+                })}
               />
             </label>
             {request.call_mobile && (
@@ -530,11 +531,7 @@ function RequestRow({ request, visit }: {
               aria-label={t('employeeRequests.reason')}
               placeholder={t('employeeRequests.reason')}
               value={reason}
-              onChange={(event) => {
-                const next = { ...draft, reason: event.target.value }
-                if (!next.declining && !next.reason) clearDraft()
-                else setDraft(next)
-              }}
+              onChange={(event) => setDraft({ ...draft, reason: event.target.value })}
             />
             <Button type="submit" variant="destructive" disabled={!reason.trim() || busy}>{t('employeeRequests.declineConfirm')}</Button>
             <Button
@@ -543,7 +540,7 @@ function RequestRow({ request, visit }: {
               disabled={busy}
               onClick={() => {
                 const next = { ...draft, declining: false }
-                if (!next.reason) clearDraft()
+                if (!next.reason && !next.match) clearDraft()
                 else setDraft(next)
               }}
             >

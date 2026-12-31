@@ -28,16 +28,41 @@ export function whileCurrent<Args extends unknown[]>(apply: (...args: Args) => v
   }
 }
 
+/** A suspended tab may receive a response or wake before a storage event. */
+function reconcileDeadline(): void {
+  if (!scope.marker) return
+  try {
+    const shared = localStorage.getItem(DEADLINE_KEY)
+    if (!shared) return
+    const [marker, start, end] = shared.split(':')
+    const started = Number(start)
+    const deadline = Number(end)
+    if (marker === scope.marker && started > scope.latest && started <= Date.now() &&
+        Number.isFinite(deadline) && deadline <= started + IDLE_SECONDS * 1000) {
+      scope.latest = started
+      scope.deadline = deadline
+    }
+  } catch {
+    // The in-memory deadline still protects this tab.
+  }
+}
+
 /** Only an authenticated server response can extend the page. Local edits do
  * not touch the server session. Account for time spent waiting for the reply. */
 export function adoptMarker(marker: string, started: number, seconds = IDLE_SECONDS): void {
-  if ((scope.marker && scope.marker !== marker) || started < scope.latest) return
+  if (scope.marker && scope.marker !== marker) return
   scope.marker = marker
+  reconcileDeadline()
+  if (started < scope.latest) {
+    reschedule?.()
+    return
+  }
   scope.latest = started
   scope.deadline = started + Math.max(0, Math.min(seconds, IDLE_SECONDS)) * 1000
   try {
-    if (!localStorage.getItem(ACTIVE_KEY)) localStorage.setItem(ACTIVE_KEY, marker)
-    localStorage.setItem(DEADLINE_KEY, `${marker}:${started}:${scope.deadline}`)
+    const active = localStorage.getItem(ACTIVE_KEY)
+    if (!active) localStorage.setItem(ACTIVE_KEY, marker)
+    if (!active || active === marker) localStorage.setItem(DEADLINE_KEY, `${marker}:${started}:${scope.deadline}`)
   } catch {
     // The in-memory deadline still protects this tab.
   }
@@ -86,22 +111,7 @@ export function listenForEnd(onEnd: () => void): () => void {
   const check = () => {
     window.clearTimeout(timer)
     if (!scope.marker) return
-    // A frozen page can resume before the other tab's storage event arrives.
-    try {
-      const shared = localStorage.getItem(DEADLINE_KEY)
-      if (shared) {
-        const [marker, start, end] = shared.split(':')
-        const started = Number(start)
-        const deadline = Number(end)
-        if (marker === scope.marker && started > scope.latest && started <= Date.now() &&
-            Number.isFinite(deadline) && deadline <= started + IDLE_SECONDS * 1000) {
-          scope.latest = started
-          scope.deadline = deadline
-        }
-      }
-    } catch {
-      // Keep this tab's own server deadline.
-    }
+    reconcileDeadline()
     const remaining = scope.deadline - Date.now()
     if (remaining > 0) {
       timer = window.setTimeout(check, remaining)
@@ -134,8 +144,11 @@ export function listenForEnd(onEnd: () => void): () => void {
   }
 }
 
-/** A rejected call must not block the next sign-in. */
+/** All tabs share the HttpOnly cookie. Hold the origin lock until the response
+ * (including cleanup of an unwanted sign-in) has been processed. */
 export function exclusive<T>(work: () => Promise<T>): Promise<T> {
+  if (navigator.locks?.request) return navigator.locks.request('gssg.me.cookie', work)
+  // Older webviews without Web Locks can still order changes in this tab.
   const result = queue.then(work)
   queue = result.then(() => undefined, () => undefined)
   return result

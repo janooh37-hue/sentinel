@@ -28,6 +28,58 @@ it('keeps the newer employee on the next submission when the first sign-in is sl
   expect(started).toBe(1)
 })
 
+it('keeps a newer deadline when an earlier page read finishes before the storage event', async () => {
+  let release!: (response: Response) => void
+  vi.stubGlobal('fetch', vi.fn().mockReturnValue(new Promise<Response>(resolve => { release = resolve })))
+  vi.useFakeTimers({ toFake: ['Date'] })
+  try {
+    const earlier = portal.me()
+    vi.setSystemTime(Date.now() + 120_000)
+    const renewed = `page:${Date.now()}:${Date.now() + 1_800_000}`
+    localStorage.setItem('gssg.me.open', 'page')
+    localStorage.setItem('gssg.me.deadline', renewed)
+    release(Response.json({ employee_id: 'G9004' }, { headers: {
+      'X-Portal-Page': 'page', 'X-Portal-Seconds-Left': '1800',
+    } }))
+    await earlier
+    expect(localStorage.getItem('gssg.me.deadline')).toBe(renewed)
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it('serializes a logout and a new sign-in from independent tabs using the same cookie', async () => {
+  // A static import shares the first tab's module-local promise queue.
+  vi.resetModules()
+  const { portal: other } = await import('./api')
+  let tail = Promise.resolve()
+  vi.stubGlobal('navigator', { locks: {
+    request: (_name: string, work: () => Promise<void>) => {
+      const next = tail.then(work)
+      tail = next
+      return next
+    },
+  } })
+  const calls: string[] = []
+  let finish!: () => void
+  const pending = new Promise<void>(resolve => { finish = resolve })
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (url.endsWith('/logout')) {
+      await pending
+      calls.push('signed out')
+      return new Response(null, { status: 204 })
+    }
+    calls.push('signed in')
+    return new Response(null, { status: 204, headers: { 'X-Portal-Page': 'new' } })
+  }))
+  const exiting = portal.logout()
+  const entering = other.signIn({ employee_number: 'G9007', code: '654321' })
+  await Promise.resolve()
+  finish()
+  await Promise.all([exiting, entering])
+  expect(calls).toEqual(['signed out', 'signed in'])
+})
+
 it('ends the previous tab’s session when a signed-out tab replaces its cookie', async () => {
   const opened = (marker: string) => new Response(null, { status: 204, headers: { 'X-Portal-Page': marker } })
   vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(opened('alice')).mockResolvedValueOnce(opened('bob')))
