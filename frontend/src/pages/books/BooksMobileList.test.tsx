@@ -250,6 +250,8 @@ describe('BooksMobileList select mode', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'books.bulk.delete' }))
     expect(mocks.scheduleDelete).toHaveBeenCalledWith([{ id: 1, ref: 'G-2026-001' }])
     expect(mocks.toast).toHaveBeenCalledWith('books.list.skippedMany:1')
+    // The newest notice is the open one, so the delete (which holds Undo) comes last.
+    expect(mocks.toast.mock.invocationCallOrder[0]).toBeLessThan(mocks.scheduleDelete.mock.invocationCallOrder[0])
   })
 
   it('cancelling the confirm schedules nothing', async () => {

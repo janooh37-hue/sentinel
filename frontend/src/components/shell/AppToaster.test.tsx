@@ -513,6 +513,33 @@ describe('AppToaster + toast adapter', () => {
     await waitFor(() => expect(toastEls().map(titleOf)).toEqual(['Working']))
   })
 
+  it('a tap on a closed toast that holds an action opens it instead of losing the action', () => {
+    act(() => {
+      toast('Record deleted', { duration: 6000, action: { label: 'Undo', onClick: () => {} } })
+      toast('1 record skipped')
+    })
+    const undoToast = toastEls()[0]
+    expect(undoToast.dataset.expanded).toBe('false')
+    // A tap sends the pointer events first, then the emulated mouse events.
+    const tap = (): void => {
+      fireEvent.pointerDown(undoToast)
+      fireEvent.pointerUp(undoToast)
+      fireEvent.mouseOver(undoToast)
+      fireEvent.click(undoToast)
+    }
+    tap()
+    expect(toastEls()).toContain(undoToast)
+    // Opening shifts the stack, so the browser reports that the finger left.
+    fireEvent.mouseOut(undoToast)
+    expect(undoToast.dataset.expanded).toBe('true')
+    fireEvent.pointerDown(document.body)
+    expect(undoToast.dataset.expanded).toBe('false')
+    tap()
+    expect(undoToast.dataset.expanded).toBe('true')
+    tap()
+    expect(toastEls()).not.toContain(undoToast)
+  })
+
   it('Escape on a focused toast dismisses it', async () => {
     act(() => {
       toast.success('Done')

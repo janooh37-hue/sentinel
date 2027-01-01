@@ -174,6 +174,12 @@ export function AppToaster(): React.JSX.Element {
   const rootRef = useRef<HTMLDivElement>(null)
   // The toast currently holding Sileo's hover flag, by pointer or by focus.
   const engaged = useRef<HTMLElement | null>(null)
+  // A closed toast holding an action (Undo), pressed just now: this tap opens it.
+  const opening = useRef<HTMLElement | null>(null)
+  // The toast a tap opened. Opening it can shift the stack from under the finger, and
+  // the browser's emulated mouseout would close it again; it stays open until the next
+  // press elsewhere.
+  const openedByTap = useRef<HTMLElement | null>(null)
   const announcements = useAnnouncements()
   useReducedMotionSync()
 
@@ -192,7 +198,23 @@ export function AppToaster(): React.JSX.Element {
     })
     observer.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-exiting'] })
     tidyAccessibility(root)
-    return () => observer.disconnect()
+    const keepTapped = (event: MouseEvent): void => {
+      if (openedByTap.current?.contains(event.target as Node)) event.stopPropagation()
+    }
+    const releaseTapped = (event: PointerEvent): void => {
+      const tapped = openedByTap.current
+      if (!tapped || tapped.contains(event.target as Node)) return
+      openedByTap.current = null
+      replayHover(tapped, 'mouseout')
+    }
+    // Native, so it runs before React turns the mouseout into Sileo's mouseleave.
+    root.addEventListener('mouseout', keepTapped)
+    document.addEventListener('pointerdown', releaseTapped, true)
+    return () => {
+      observer.disconnect()
+      root.removeEventListener('mouseout', keepTapped)
+      document.removeEventListener('pointerdown', releaseTapped, true)
+    }
   }, [])
 
   return (
@@ -202,9 +224,18 @@ export function AppToaster(): React.JSX.Element {
       ref={rootRef}
       data-print-hide
       style={hostStyle}
+      onPointerDown={(event) => {
+        const toastEl = closestToast(event.target)
+        opening.current =
+          toastEl?.dataset.expanded === 'false' && toastEl.querySelector('[data-sileo-button]') ? toastEl : null
+      }}
       onClick={(event) => {
         const toastEl = closestToast(event.target)
         if (!toastEl || toastEl.dataset.state === 'loading') return
+        if (toastEl === opening.current) {
+          openedByTap.current = toastEl
+          return
+        }
         if ((event.target as Element).closest('[data-sileo-button]')) return
         const id = toastIdOf(toastEl)
         if (id) toast.dismiss(id)
@@ -234,6 +265,7 @@ export function AppToaster(): React.JSX.Element {
         if (toastEl && !toastEl.contains(event.relatedTarget as Node | null)) {
           engaged.current = null
           setToastHeld(false)
+          openedByTap.current = null
           replayHover(toastEl, 'mouseout')
         }
       }}
