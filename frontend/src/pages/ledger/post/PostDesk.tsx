@@ -1,17 +1,16 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Fragment, lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Archive, ArrowLeft, CalendarRange, CheckCheck, ChevronLeft, ChevronRight, ClipboardCheck, ClipboardPlus, Eye, FilePenLine, FilePlus2, FolderOpen, Inbox, MailOpen, Maximize2, MessagesSquare, Minimize2, Paperclip, PenLine, Search, Send, Users, X } from 'lucide-react'
+import { Archive, ArrowLeft, CalendarRange, CheckCheck, ChevronLeft, ChevronRight, ClipboardCheck, Eye, FilePenLine, FolderOpen, Inbox, MailOpen, Maximize2, MessagesSquare, Minimize2, Paperclip, Search, Send, Users, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import { useCapabilities } from '@/lib/useCapabilities'
-import { LEDGER_BOXES, ledgerPaperServices, ledgerReturnState, readCreatedRecord, type LedgerBox } from '../booksLedgerReturn'
+import { LEDGER_BOXES, ledgerPaperServices, readCreatedRecord, type LedgerBox } from '../booksLedgerReturn'
 import { usePassiveRestore } from '../usePassiveRestore'
 import { useDirectUnread } from '../chat/useDirectUnread'
 import { useLedgerTabs } from '../useLedgerTabs'
 import { ConfidentialityMark } from '@/components/books/ConfidentialityChip'
 import { PurposeMark } from '@/components/books/PurposeMark'
 import { Button } from '@/components/ui/button'
-import { buttonVariants } from '@/components/ui/button-variants'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Sheet, SheetClose, SheetContent, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
@@ -20,7 +19,6 @@ import { api, ApiError, apiErrorMessage, request } from '@/lib/api'
 import type { components } from '@/lib/api.types'
 import { useAuth } from '@/lib/authContext'
 import { pickEmployeeName } from '@/lib/employeeName'
-import { serviceHref } from '@/lib/quickActions'
 import { useShortcutAction } from '@/lib/useKeyboardShortcuts'
 import { useUrlOverlay } from '@/lib/urlState'
 import { cn } from '@/lib/utils'
@@ -28,6 +26,8 @@ import { SelectMode, SelectRow, SelectionBar } from '../DeskSelection'
 import { useDeskSelection } from '../useDeskSelection'
 import { FolderActions } from '../folders/FolderActions'
 import { PostFolders } from '../folders/PostFolders'
+import { RailFolders } from '../folders/RailFolders'
+import { useFoldersOpen } from '../folders/useFoldersOpen'
 import { RecordFolderHeader } from '../folders/RecordFolderHeader'
 import { RecordFolders } from '../folders/RecordFolders'
 import { POST_DRAG_TYPE } from '../folders/folderApi'
@@ -35,6 +35,7 @@ import { departmentLabel, useLedgerDirectory, type LedgerDirectory } from '../or
 import { RecordRow } from '../records/RecordRow'
 import { WorkActions } from '../tasks/WorkActions'
 import { BOOK_DRAG_TYPE, useBookFolders } from '../useBookFolders'
+import { CreateMenu } from './CreateMenu'
 import { postApi, type PostDetail, type PostPerson, type PostRow } from './postApi'
 
 const Compose = lazy(() => import('./PostCompose').then(m => ({ default: m.PostCompose })))
@@ -336,20 +337,34 @@ export function PostDesk({ direct, settings }: {
   }
   function show(value: string, handoff?: PostDetail) { setSent(handoff); setFiledId(null); setExpanded(false); page.open(value, direct ? { workspace: null, chat: null } : undefined) }
   const total = listing.data?.total ?? 0
-  const compose = !!mine.length && <Button title={t(prefix + 'write')} className="min-h-11 max-sm:w-11 max-sm:px-0 xl:border xl:border-rail-faint/60! xl:bg-rail-2 xl:text-white xl:hover:bg-rail-3 xl:focus-visible:ring-white xl:focus-visible:ring-offset-rail" onClick={() => show('new')}><PenLine aria-hidden className="size-4" /><span className="max-sm:sr-only">{t(prefix + 'write')}</span></Button>
   const papers = ledgerPaperServices(has, user)
-  const newPapers = papers.map(service => {
-    const Icon = service === 'Report' ? ClipboardPlus : FilePlus2
-    const label = t(`ledger.booksDesk.${service === 'Report' ? 'newReport' : 'newBook'}`)
-    return <Link key={service} to={serviceHref(service)}
-      state={ledgerReturnState({ box, folder: recordFolder })} aria-label={label} title={label}
-      className={buttonVariants({ variant: 'outline', className: 'min-h-11 max-xl:w-11 max-xl:px-0 xl:border-rail-line! xl:bg-transparent xl:text-rail-text xl:hover:bg-rail-2 xl:hover:text-white xl:focus-visible:ring-white xl:focus-visible:ring-offset-rail' })}>
-      <Icon aria-hidden className="size-4" /><span className="max-xl:sr-only">{label}</span>
-    </Link>
-  })
+  // The directory decides on messages; wait for it, so the button does not change under a press.
+  const canCreate = !directory.isPending && (!!mine.length || papers.length > 0)
+  const create = { message: !!mine.length, papers, place: { box, folder: recordFolder }, onMessage: () => show('new') }
   const title = recordFolder ? openFolder?.name ?? t('ledger.booksDesk.folders.folder') : t(desk + (direct ? 'direct' : folder ? 'filed' : box))
   const directParams = new URLSearchParams({ tab: 'books', workspace: 'direct' })
   if (requested !== null) directParams.set('department', requested)
+  // The boxes show one department at a time. Its switch stays in sight while that can leave out
+  // another shared inbox, or what the person wrote for another of their departments.
+  const switchInSight = shared.length > 1 || (shared.length === 1 && mine.some(key => !shared.includes(key)))
+  const [foldersOpen, setFoldersOpen] = useFoldersOpen(folder ? `post:${folder}` : recordFolder ? `record:${recordFolder}` : shared.length > 0 && !switchInSight && !department ? 'all' : null)
+  const departments = <div className="mx-1 mt-1.5 grid min-w-0 shrink-0 gap-1.5 border-t border-rail-line! pt-2">
+    <span className="px-1 text-xs font-medium text-rail-text">{t(desk + 'department')}</span>
+    <Select value={department ? `dept:${department}` : 'all'}
+      onValueChange={value => choose('inbox', null, value === 'all' ? null : value.slice(5))}>
+      <SelectTrigger aria-label={t(desk + 'department')}
+        className="h-11 min-w-0 border-rail-line! bg-rail-2 xl:pointer-fine:h-9 px-2.5 text-start text-white hover:border-rail-faint! focus-visible:border-rail-text! focus-visible:ring-rail-text/30 data-[state=open]:border-rail-faint! data-[state=open]:ring-rail-text/20 [&>svg]:text-rail-text">
+        <span className="min-w-0 truncate"><SelectValue /></span>
+      </SelectTrigger>
+      <SelectContent align="start" collisionPadding={12}
+        className="w-[var(--radix-select-trigger-width)] border-rail-line! bg-rail-2 text-rail-text">
+        <SelectItem className={departmentOption} value="all">{t(desk + 'allDepartments')}</SelectItem>
+        {shared.map(key => <SelectItem key={key} className={departmentOption} value={`dept:${key}`}>
+          <bdi>{departmentLabel(directory.data, key, i18n.language)}</bdi>
+        </SelectItem>)}
+      </SelectContent>
+    </Select>
+  </div>
   const rail = <nav aria-label={t(desk + 'inbox')}
     className="flex min-h-0 min-w-0 flex-1 flex-col gap-0.5 overflow-y-auto overscroll-contain bg-rail px-2 pb-2 text-rail-text [scrollbar-color:var(--rail-faint)_transparent] [scrollbar-width:thin] [&_:focus-visible]:outline-rail-text! [&_:focus-visible]:-outline-offset-2!">
     {places.filter(key => key !== 'team' || !personal).map(key => {
@@ -360,30 +375,20 @@ export function PostDesk({ direct, settings }: {
         <Icon className="size-4 shrink-0" aria-hidden />{t(desk + key)}
         {directUnread > 0 && <span className="ms-auto text-xs font-semibold tabular-nums">{directUnread}</span>}
       </Link>
-      return <button type="button" key={key} onClick={() => choose(key)} aria-current={!railOnly && !folder && box === key ? 'page' : undefined} className={rowClass}>
-        <Icon aria-hidden className={cn('size-4 shrink-0', key === 'sent' && 'rtl:-scale-x-100')} />{t(desk + key)}
-        {key === 'inbox' && !!query.data?.unread && <span className="ms-auto text-xs font-semibold tabular-nums">{query.data.unread}</span>}
-      </button>
+      return <Fragment key={key}>
+        {key === 'done' && <div role="separator" className="mx-1 my-2 shrink-0 border-t border-rail-line!" />}
+        <button type="button" onClick={() => choose(key)} aria-current={!railOnly && !folder && box === key ? 'page' : undefined} className={rowClass}>
+          <Icon aria-hidden className={cn('size-4 shrink-0', key === 'sent' && 'rtl:-scale-x-100')} />{t(desk + key)}
+          {key === 'inbox' && !!query.data?.unread && <span className="ms-auto text-xs font-semibold tabular-nums">{query.data.unread}</span>}
+        </button>
+      </Fragment>
     })}
-    {shared.length > 0 && <div className="mx-1 mt-1.5 grid min-w-0 shrink-0 gap-1.5 border-t border-rail-line! pt-2">
-      <span className="px-1 text-xs font-medium text-rail-text">{t(desk + 'department')}</span>
-      <Select value={department ? `dept:${department}` : 'all'}
-        onValueChange={value => choose('inbox', null, value === 'all' ? null : value.slice(5))}>
-        <SelectTrigger aria-label={t(desk + 'department')}
-          className="h-11 min-w-0 border-rail-line! bg-rail-2 xl:pointer-fine:h-9 px-2.5 text-start text-white hover:border-rail-faint! focus-visible:border-rail-text! focus-visible:ring-rail-text/30 data-[state=open]:border-rail-faint! data-[state=open]:ring-rail-text/20 [&>svg]:text-rail-text">
-          <span className="min-w-0 truncate"><SelectValue /></span>
-        </SelectTrigger>
-        <SelectContent align="start" collisionPadding={12}
-          className="w-[var(--radix-select-trigger-width)] border-rail-line! bg-rail-2 text-rail-text">
-          <SelectItem className={departmentOption} value="all">{t(desk + 'allDepartments')}</SelectItem>
-          {shared.map(key => <SelectItem key={key} className={departmentOption} value={`dept:${key}`}>
-            <bdi>{departmentLabel(directory.data, key, i18n.language)}</bdi>
-          </SelectItem>)}
-        </SelectContent>
-      </Select>
-    </div>}
-    {directory.data && !personal && <PostFolders selected={folder} onSelect={id => choose('inbox', id)} department={department} />}
-    <RecordFolders selected={recordFolder} onSelect={chooseRecords} />
+    {switchInSight && departments}
+    <RailFolders open={foldersOpen} onOpenChange={setFoldersOpen} shared={!!directory.data && !personal}>
+      {shared.length > 0 && !switchInSight && departments}
+      {directory.data && !personal && <PostFolders selected={folder} onSelect={id => choose('inbox', id)} department={department} />}
+      <RecordFolders selected={recordFolder} onSelect={chooseRecords} />
+    </RailFolders>
   </nav>
   const navigation = <Sheet open={drawer} onOpenChange={setDrawer}>
     <SheetTrigger asChild>
@@ -413,8 +418,8 @@ export function PostDesk({ direct, settings }: {
   )}>
     {switcher && <div className={cn('min-w-0 flex-1 sm:max-w-[236px]', !full && 'xl:flex-none xl:px-3 xl:pt-3')}>{switcher}</div>}
     {!full && <>
-      {(compose || papers.length > 0) && <div className={cn('hidden gap-2 px-3 xl:grid', !switcher && 'pt-3')}>{compose}{newPapers}</div>}
-      <div className={cn('hidden min-h-0 flex-1 xl:flex', !switcher && !compose && !papers.length && 'pt-3')}>{rail}</div>
+      {canCreate && <div className={cn('hidden px-3 xl:block', !switcher && 'pt-3')}><CreateMenu rail {...create} /></div>}
+      <div className={cn('hidden min-h-0 flex-1 xl:flex', !switcher && !canCreate && 'pt-3')}>{rail}</div>
     </>}
     {settings && <div className={cn('ms-auto shrink-0', !full && 'xl:ms-0 xl:border-t xl:border-rail-line! xl:px-2 xl:py-1 xl:[&>a]:justify-start xl:[&>a]:px-2 xl:[&>a:focus-visible]:outline-rail-text!')}>{settings}</div>}
   </div>
@@ -428,7 +433,7 @@ export function PostDesk({ direct, settings }: {
       <div className="flex shrink-0 items-center justify-between gap-2 border-b px-3 py-1.5">
         {navigation}
         <h2 className="hidden min-w-0 truncate text-base font-semibold xl:block"><bdi>{title}</bdi> <span className="ms-1 text-xs font-normal tabular-nums text-muted-foreground">{listing.data && total}</span></h2>
-        <div className="flex items-center gap-1"><div className="flex gap-1 xl:hidden">{compose}{newPapers}</div><SelectMode selection={selection} /></div>
+        <div className="flex items-center gap-1">{canCreate && <div className="shrink-0 xl:hidden"><CreateMenu {...create} /></div>}<SelectMode selection={selection} /></div>
       </div>
       {openFolder && <RecordFolderHeader key={openFolder.id} folder={openFolder} />}
       <div className="flex shrink-0 items-center gap-1 border-b px-3 py-1.5">
