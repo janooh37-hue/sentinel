@@ -36,6 +36,7 @@ import { canSendEmail } from '@/lib/paperAccess'
 import { Button } from '@/components/ui/button'
 import { PageError } from '@/pages/PageError'
 import { nothingToShow } from '@/lib/keptRead'
+import { DashboardAlert } from '@/components/dashboard/DashboardAlert'
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
 import { useLedgerTabs } from '../useLedgerTabs'
 import { OutlookComposePage, type OutlookComposePrefill } from '../OutlookComposePage'
@@ -583,6 +584,9 @@ export function LedgerOutlookShell({ onNavigate }: LedgerOutlookShellProps = {})
     )
   }
 
+  const refreshFailed = requestedEntryQuery.isError &&
+    <DashboardAlert className="m-3 shrink-0" message={t('common.refreshFailed')} onRetry={requestedEntryQuery.refetch} />
+
   if (isMobile) {
     // ── Mobile full-screen pane: selecting a row covers the list with the
     // reading-pane / record view; a Back button clears the selection and
@@ -638,6 +642,7 @@ export function LedgerOutlookShell({ onNavigate }: LedgerOutlookShellProps = {})
               </Sheet>
             )}
           </div>
+          {refreshFailed}
           <div className="flex min-h-0 flex-1">{readingPaneSlot}</div>
           {smartOverlays}
         </div>
@@ -687,7 +692,10 @@ export function LedgerOutlookShell({ onNavigate }: LedgerOutlookShellProps = {})
       {messageList}
 
       {/* Reading-pane slot — empty state or reading pane. */}
-      <div className="flex min-h-0 min-w-0">{readingPaneSlot}</div>
+      <div className="flex min-h-0 min-w-0 flex-col">
+        {refreshFailed}
+        <div className="flex min-h-0 min-w-0 flex-1">{readingPaneSlot}</div>
+      </div>
 
       {/* Context panel: the `auto` track lets the panel own its width
           (312px expanded / 42px collapsed) at the inline end. */}

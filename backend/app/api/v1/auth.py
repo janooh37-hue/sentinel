@@ -279,11 +279,9 @@ def my_capabilities(
     user: Annotated[User, Depends(get_current_user)],
     db: Annotated[Session, Depends(get_db)],
 ) -> list[str]:
-    """The signed-in user's own effective capabilities — drives the UI gates.
-
-    ``books.author`` is included when ``books.create`` brings it
-    (``book_service.may_author``), so the UI need not know who was denied it."""
+    """The signed-in user's own effective capabilities — drives the UI gates."""
     caps = perm_service.effective_caps(db, user)
+    # Creating brings authoring, unless it was denied: the UI need not know who was denied.
     if "books.create" in caps and book_service.may_author(db, user):
         caps.add("books.author")
     return sorted(caps)

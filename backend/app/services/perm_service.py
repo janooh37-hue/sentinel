@@ -264,9 +264,10 @@ def _reject_scoped_role_widening(target: User | None, capability: str, effect: s
         )
 
 
-#: Capabilities a person can also have from their position. Without a denial they keep
-#: that access, so the end of a temporary grant must bring a replaced denial back.
-_POSITION_CAPS: Final = frozenset({"books.ledger_team"})
+#: Capabilities a person can also have another way: from their position, or for
+#: ``books.author`` from ``books.create``. Without a denial they keep that access, so the
+#: end of a temporary grant must bring a replaced denial back.
+_IMPLIED_CAPS: Final = frozenset({"books.author", "books.ledger_team"})
 
 
 def _write_override(
@@ -288,11 +289,11 @@ def _write_override(
     else:
         # Extending a temporary grant keeps the denial that it replaced.
         denied = existing.effect == "deny" or (
-            capability in _POSITION_CAPS and existing.restores_deny
+            capability in _IMPLIED_CAPS and existing.restores_deny
         )
     existing.effect = effect
     existing.expires_at = expires_at
-    if capability in _POSITION_CAPS:
+    if capability in _IMPLIED_CAPS:
         existing.restores_deny = denied and effect == "grant" and expires_at is not None
 
 

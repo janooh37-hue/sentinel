@@ -114,10 +114,12 @@ for (const { name, locale, viewport } of [
       // A page they cannot open reads exactly like an address that does not exist.
       await page.goto('/permissions')
       await expectUnavailable(page, locale)
+      await expect(page.getByRole('navigation', { name: COPY[locale].pages })).toBeVisible()
       const closed = await page.locator('#main-content').innerText()
       await page.goto('/no-such-page')
       await expectUnavailable(page, locale)
-      expect(await page.locator('#main-content').innerText()).toBe(closed)
+      // The reader's own pages are listed once their permissions have arrived.
+      await expect.poll(() => page.locator('#main-content').innerText()).toBe(closed)
 
       // An ordinary operator may not start a General Book, so the form never opens.
       await page.goto('/services/general_book')

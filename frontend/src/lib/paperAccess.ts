@@ -50,10 +50,10 @@ export function canStartWordPaper(has: (capability: string) => boolean): boolean
 }
 
 /** Whether to offer this service to someone without a scoped role. The General Book form
- *  is also where Word templates are managed. */
+ *  is also where the Word templates are listed, for someone who may read that list. */
 export function canStartService(service: string, has: (capability: string) => boolean): boolean {
   return !WORD_SERVICES.includes(service) || canStartWordPaper(has) ||
-    (service === 'General Book' && has('books.templates'))
+    (service === 'General Book' && has('books.templates') && has('books.edit'))
 }
 
 /** Writing a General Book does not depend on what the user may read in Records. */

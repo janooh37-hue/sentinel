@@ -32,6 +32,7 @@ import { toast } from '@/lib/toast'
 import { cn } from '@/lib/utils'
 import { NotFoundPage } from '@/pages/NotFoundPage'
 import { PageError } from '@/pages/PageError'
+import { DashboardAlert } from '@/components/dashboard/DashboardAlert'
 
 import { FeedbackStatusBadge } from './FeedbackStatusBadge'
 
@@ -79,6 +80,7 @@ function FeedbackDetail({ id }: { id: number }): React.JSX.Element {
 
   return (
     <Page>
+      {query.isError && <DashboardAlert className="mb-3" message={t('common.refreshFailed')} onRetry={query.refetch} />}
       <header className="flex flex-col gap-2">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[0.82em] text-muted-foreground">
           <bdi dir="ltr" className="font-mono text-foreground">{detail.ref}</bdi>

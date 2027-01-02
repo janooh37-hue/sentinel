@@ -10010,6 +10010,7 @@
     "save": "Save position",
     "saved": "Signature position saved.",
     "conflict": "This document changed since the workspace opened. Reloading the latest copy.",
+    "changedMeanwhile": "Someone changed this document while you were moving the signature. Your position is kept but not saved. Saving it replaces theirs.",
     "signatureLabel": "Signature — drag or use the arrow keys to move",
     "previewLoading": "Loading signature preview…",
     "previewFailed": "Could not load the signature preview. Retry before adjusting its position.",

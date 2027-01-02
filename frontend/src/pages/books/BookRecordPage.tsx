@@ -78,6 +78,7 @@ import { pickEmployeeName } from '@/lib/employeeName'
 import { useUrlOverlay } from '@/lib/urlState'
 import { NotFoundPage } from '@/pages/NotFoundPage'
 import { PageError } from '@/pages/PageError'
+import { DashboardAlert } from '@/components/dashboard/DashboardAlert'
 import { RECEIVED_STATUSES, SENT_STATUSES, approvalRecordUrl, isApprovalScope } from '@/lib/approvals'
 import type { ApprovalContext, ApprovalKind, ApprovalSort, ApprovalStatus } from '@/lib/approvals'
 
@@ -1205,6 +1206,7 @@ function BookRecordPageBody(): React.JSX.Element {
         @media (prefers-reduced-motion:reduce){.rec-live-node,.rec-live-rail{animation:none}}
       `}</style>
 
+      {isError && <DashboardAlert className="m-3 shrink-0" message={t('common.refreshFailed')} onRetry={refetch} />}
       <RecordHeader book={book} caps={caps} view={view} actions={actions} />
       {book && showFileSigned && (
         <RecordScanInput

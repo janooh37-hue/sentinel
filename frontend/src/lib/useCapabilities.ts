@@ -29,6 +29,8 @@ export function useCapabilities(): UseCapabilitiesResult {
     queryFn: () => api.myCapabilities(),
     enabled: status === 'authed',
     staleTime: 5 * 60_000,
+    // The error page reads this too: asking again as it mounts would take it away again.
+    retryOnMount: false,
   })
 
   const capabilities = new Set(query.data ?? [])

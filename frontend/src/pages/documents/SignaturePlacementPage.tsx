@@ -80,28 +80,49 @@ function signatureAspect(selected: SignatureRead): number {
   return selected.width_pt && selected.height_pt ? selected.height_pt / selected.width_pt : 0
 }
 
+/** Where the server has the signature, as the start of an edit. */
+function placementOf(signature: SignatureRead | null): Draft | null {
+  return signature && signature.page != null && signature.x != null && signature.y != null &&
+    signature.width_pt != null && signature.height_pt != null
+    ? { page: signature.page, x: signature.x, y: signature.y, widthPt: signature.width_pt }
+    : null
+}
+
+function samePlacement(a: Draft | null, b: Draft | null): boolean {
+  return a === b || (!!a && !!b && a.page === b.page && a.x === b.x && a.y === b.y && a.widthPt === b.widthPt)
+}
+
 function widthChanged(draft: Draft, selected: SignatureRead): boolean {
   return Math.abs(draft.widthPt - (selected.width_pt ?? 0)) > 1e-6
 }
 
+const editorQueryOptions = (documentId: number) => ({
+  queryKey: ['signature-editor', documentId, 'measured'],
+  queryFn: () => api.getSignatureEditor(documentId, true),
+  enabled: Number.isFinite(documentId),
+})
+
+/** Holds only the read, so that losing access also drops the unsaved draft below it. */
 export function SignaturePlacementPage(): React.JSX.Element {
   const { documentId: rawId } = useParams<{ documentId: string }>()
   const documentId = Number(rawId)
+  const editorQuery = useQuery(editorQueryOptions(documentId))
+  if (!Number.isFinite(documentId)) return <NotFoundPage />
+  if (nothingToShow(editorQuery)) return <PageError error={editorQuery.error} retry={editorQuery.refetch} />
+  return <PlacementEditor key={documentId} documentId={documentId} />
+}
+
+function PlacementEditor({ documentId }: { documentId: number }): React.JSX.Element {
   const navigate = useNavigate()
   const { t, i18n } = useTranslation()
   const isAr = i18n.language.startsWith('ar')
   const qc = useQueryClient()
 
   const { isAdmin } = useIdentity()
-  const editorQuery = useQuery({
-    queryKey: ['signature-editor', documentId, 'measured'],
-    queryFn: () => api.getSignatureEditor(documentId, true),
-    enabled: Number.isFinite(documentId),
-  })
+  const editorQuery = useQuery(editorQueryOptions(documentId))
   const historyQuery = useQuery({
     queryKey: ['signature-history', documentId],
     queryFn: () => api.getSignatureHistory(documentId),
-    enabled: Number.isFinite(documentId),
   })
 
   const description = editorQuery.data
@@ -118,21 +139,16 @@ export function SignaturePlacementPage(): React.JSX.Element {
   // never carrying a stale draft across either. Not a `useEffect`: setting
   // state directly in the render body while a derived key changes is the
   // sanctioned way to avoid an extra commit-then-effect render cascade.
+  // An edit that is not saved stays when only the document moved on, and says so (`kept`):
+  // saving it replaces what someone else did meanwhile.
   const draftKey = selected ? `${selected.id}:${description?.signature_revision ?? 0}` : null
   const [draft, setDraft] = useState<Draft | null>(null)
-  const [lastDraftKey, setLastDraftKey] = useState<string | null>(null)
-  if (draftKey !== lastDraftKey) {
-    setLastDraftKey(draftKey)
-    setDraft(
-      selected &&
-        selected.page != null &&
-        selected.x != null &&
-        selected.y != null &&
-        selected.width_pt != null &&
-        selected.height_pt != null
-        ? { page: selected.page, x: selected.x, y: selected.y, widthPt: selected.width_pt }
-        : null,
-    )
+  const [loaded, setLoaded] = useState<{ key: string | null; id?: string; draft: Draft | null; kept: boolean }>({ key: null, draft: null, kept: false })
+  if (draftKey !== loaded.key) {
+    const edited = loaded.id === selected?.id && !samePlacement(draft, loaded.draft)
+    const placement = placementOf(selected)
+    setLoaded({ key: draftKey, id: selected?.id, draft: placement, kept: edited })
+    if (!edited) setDraft(placement)
   }
 
   // Same "adjust state during render" pattern as draftKey above: a fresh
@@ -187,7 +203,10 @@ export function SignaturePlacementPage(): React.JSX.Element {
         ...(widthChanged(draft, selected) ? { width_pt: draft.widthPt } : {}),
       })
     },
-    onSuccess: (updated: SignatureEditorRead) => {
+    onMutate: () => ({ id: selected?.id, draft }),
+    onSuccess: (updated: SignatureEditorRead, _vars, sent) => {
+      // Saved: the next revision starts from the server's answer, not from what was sent.
+      setLoaded((current) => current.id === sent.id ? { ...current, draft: sent.draft } : current)
       qc.setQueryData(['signature-editor', documentId, 'measured'], updated)
       void qc.invalidateQueries({ queryKey: ['signature-editor', documentId] })
       void qc.invalidateQueries({ queryKey: ['signature-history', documentId] })
@@ -269,9 +288,6 @@ export function SignaturePlacementPage(): React.JSX.Element {
       }
     },
   })
-
-  if (!Number.isFinite(documentId)) return <NotFoundPage />
-  if (nothingToShow(editorQuery)) return <PageError error={editorQuery.error} retry={editorQuery.refetch} />
 
   const body = editorQuery.isPending ? (
     <div className="flex h-full min-h-[320px] items-center justify-center">
@@ -388,6 +404,7 @@ export function SignaturePlacementPage(): React.JSX.Element {
       body={
         <>
           {editorQuery.isError && <DashboardAlert className="mb-3 shrink-0" message={t('common.refreshFailed')} onRetry={editorQuery.refetch} />}
+          {loaded.kept && dirty && <DashboardAlert className="mb-3 shrink-0" message={t('signaturePlacement.changedMeanwhile')} />}
           {body}
           <ConfirmDialog
             open={leaveConfirmOpen}

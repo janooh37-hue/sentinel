@@ -40,6 +40,7 @@ import { buttonVariants } from '@/components/ui/button-variants'
 import { NotFoundPage } from '@/pages/NotFoundPage'
 import { PageError } from '@/pages/PageError'
 import { nothingToShow } from '@/lib/keptRead'
+import { DashboardAlert } from '@/components/dashboard/DashboardAlert'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Textarea } from '@/components/ui/textarea'
@@ -141,7 +142,9 @@ function AccidentLetter(): React.JSX.Element {
     },
   })
 
-  const failed = [accidentsQuery, vehicleQuery, sitesQuery].filter(nothingToShow)
+  const queries = [accidentsQuery, vehicleQuery, sitesQuery]
+  const failed = queries.filter(nothingToShow)
+  const stale = queries.filter((query) => query.isError)
   // The list came back and does not contain this id: the report is gone (or
   // the link was hand-written).
   const notFound = reportId == null || (accidentsQuery.isSuccess && accident == null)
@@ -198,6 +201,7 @@ function AccidentLetter(): React.JSX.Element {
         />
 
         <div className={cn(SERVICE_WRAP, 'pb-16 pt-6')}>
+          {stale.length > 0 && <DashboardAlert className="mb-3" message={t('common.refreshFailed')} onRetry={() => stale.forEach((query) => void query.refetch())} />}
           {!ready ? (
             <div className="flex flex-col gap-3">
               <Skeleton className="h-9 w-64" />

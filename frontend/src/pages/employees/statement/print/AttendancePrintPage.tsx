@@ -16,6 +16,8 @@ import { Button } from '@/components/ui/button'
 import { usePrintFilename } from '@/hooks/usePrintFilename'
 import { api, ApiError } from '@/lib/api'
 import { NotFoundPage } from '@/pages/NotFoundPage'
+import { PageError } from '@/pages/PageError'
+import { nothingToShow } from '@/lib/keptRead'
 import { FormPapersNotice } from '@/components/stationery/FormPapersNotice'
 import { useFormPapers, useStationery } from '@/lib/useStationery'
 import { AuthContext } from '@/lib/authContext'
@@ -113,10 +115,8 @@ export function AttendancePrintPage(): React.JSX.Element {
   usePrintFilename(`${paperT('statementPrint.paper.attendanceTitle')} ${id} ${settings.from} ${settings.to}`)
 
   const backTo = `/employees/${encodeURIComponent(id)}?tab=attendance`
-  if ((!capsLoading && !allowed) ||
-    (employee.error instanceof ApiError && (employee.error.status === 403 || employee.error.status === 404))) {
-    return <NotFoundPage />
-  }
+  if (!capsLoading && !allowed) return <NotFoundPage />
+  if (nothingToShow(employee)) return <PageError error={employee.error} retry={employee.refetch} />
 
   const range = (from: string, to: string, lang: string): string =>
     formatStatementRange(from, to, lang, '')
@@ -343,7 +343,14 @@ export function AttendancePrintPage(): React.JSX.Element {
           })}
         </SetupNotice>
       )}
-      {employee.isError && <SetupNotice tone="error">{t('statementPrint.employeeFailed')}</SetupNotice>}
+      {employee.isError && (
+        <SetupNotice
+          tone="error"
+          action={<Button variant="secondary" size="xs" onClick={() => void employee.refetch()}>{t('statementPrint.retry')}</Button>}
+        >
+          {t('statementPrint.employeeFailed')}
+        </SetupNotice>
+      )}
       <FormPapersNotice />
     </>
   )

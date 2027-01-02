@@ -93,6 +93,16 @@ describe('WordSessionPage in Arabic', () => {
     expect(screen.getByText('نموذج')).toBeVisible()
   })
 
+  it('keeps the open session and its dialog when a refresh fails', async () => {
+    const qc = setup()
+    await userEvent.click(await screen.findByRole('button', { name: 'إنشاء قالب جديد' }))
+    expect(screen.getByRole('dialog')).toBeVisible()
+    vi.mocked(api.getWordSession).mockRejectedValue(new ApiError(503, 'UNAVAILABLE', 'down'))
+    await qc.invalidateQueries({ queryKey: ['word-session'] })
+    expect(await screen.findByText(ar.common.refreshFailed)).toBeInTheDocument()
+    expect(screen.getByRole('dialog')).toBeVisible()
+  })
+
   it('hides draft template controls without books.templates', async () => {
     capabilities.templates = false
     setup()

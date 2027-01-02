@@ -28,6 +28,7 @@ import { ApiError, api } from '@/lib/api'
 import { NotFoundPage } from '@/pages/NotFoundPage'
 import { PageError } from '@/pages/PageError'
 import { nothingToShow } from '@/lib/keptRead'
+import { DashboardAlert } from '@/components/dashboard/DashboardAlert'
 import type {
   VehicleFileRead,
   VehicleListItem,
@@ -210,17 +211,21 @@ function VehicleEditEditor({ vehicleId }: { vehicleId: number }): React.JSX.Elem
     )
   }
 
+  const stale = [vehicleQuery, sitesQuery].filter((query) => query.isError)
   return (
-    <EditorForm
-      vehicle={vehicle}
-      sites={sites}
-      fieldId={fieldId}
-      alertId={alertId}
-      onSaved={(saved) => {
-        toast.success(t('vehicles.vehicleUpdated'))
-        navigate(`/vehicles/${saved.id}`)
-      }}
-    />
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
+      {stale.length > 0 && <DashboardAlert className="m-3 shrink-0" message={t('common.refreshFailed')} onRetry={() => stale.forEach((query) => void query.refetch())} />}
+      <EditorForm
+        vehicle={vehicle}
+        sites={sites}
+        fieldId={fieldId}
+        alertId={alertId}
+        onSaved={(saved) => {
+          toast.success(t('vehicles.vehicleUpdated'))
+          navigate(`/vehicles/${saved.id}`)
+        }}
+      />
+    </div>
   )
 }
 

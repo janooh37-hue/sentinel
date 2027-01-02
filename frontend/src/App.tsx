@@ -432,8 +432,9 @@ function Shell(): React.JSX.Element {
                 (reduced-motion guarded in index.css). /services/* shares one key
                 so the catalog stays mounted under its forms. */}
             <main id="main-content" tabIndex={-1} key={normalizedPath.startsWith('/services/') ? '/services' : location.pathname} className="anim-fade-up flex flex-1 overflow-hidden pb-[var(--mobile-dock-clearance)]">
-            {/* Inside the shell, so a page that fails leaves the menu working. */}
-            <ErrorBoundary inShell resetKey={location.pathname}>
+            {/* Inside the shell, so a page that fails leaves the menu working. Another account
+                signing in clears it too: a report may hold what the first one typed. */}
+            <ErrorBoundary inShell resetKey={`${user?.id}:${location.pathname}`}>
             {waitingForScopedCapabilities ? <PageSuspenseFallback /> : !routeAllowed ? (
               <Navigate to="/" replace />
             ) : (

@@ -106,7 +106,7 @@ import { prefetchRouteForPath } from '@/lib/prefetchRoute'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { OwnReportSigner } from '@/components/application/OwnReportSigner'
 import { canViewFridayDuty, fridayDutyHref } from '@/lib/fridayDutyAccess'
-import { RECORDS_CAP, canOpenPapers, canSendEmail, canStartService, canWriteCategory, editsOnlyOwnPapers } from '@/lib/paperAccess'
+import { RECORDS_CAP, canOpenPapers, canSendEmail, canStartService, canStartWordPaper, canWriteCategory, editsOnlyOwnPapers } from '@/lib/paperAccess'
 import { canUseDocumentServices } from '@/lib/servicePermissions'
 import { useIsMobile } from '@/lib/useIsMobile'
 
@@ -399,10 +399,12 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
   // General Book plain-path body-mode toggle (M5-1: editor hidden, word-only).
   // 'word' = body written in Word; kept typed so revert is one char change.
   const [chosenBodyMode, setBodyMode] = useState<'editor' | 'word'>('word')
-  // A scoped author holds no Word create: its General Book revision regenerates
-  // the paper from its fields as a new version of the same book.
-  const scopedRevise = scoped && reviseBookId !== null
-  const bodyMode = scopedRevise ? 'editor' : chosenBodyMode
+  // A revision works on a filed record, so it never owns the stored draft, not
+  // even once its save has ended revise mode.
+  const [mayDraft] = useState(reviseBookId === null)
+  // Correcting a General Book regenerates it from its fields as a new version of the
+  // same book. Word would start, and number, a second one.
+  const bodyMode = mayDraft ? chosenBodyMode : 'editor'
   // General Book Word mode: selected boilerplate template (or null for blank).
   const [templateName, setTemplateName] = useState<string | null>(null)
   // A restored name waits for a list read since this visit began; 0 once picked.
@@ -590,9 +592,6 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
   const [attachmentsState, setAttachmentsState] = useState<AttachmentsState>(
     emptyAttachmentsState,
   )
-  // A revision works on a filed record, so it never owns the stored draft, not
-  // even once its save has ended revise mode.
-  const [mayDraft] = useState(reviseBookId === null)
   // Shut until the user's first action in the form (or a restored draft), and
   // open from then on: until then every value is the form's own.
   const openedRef = useRef(false)
@@ -736,9 +735,8 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
     queryFn: () => api.getBook(reviseBookId!),
     enabled: reviseBookId !== null,
   })
-  // A scoped revision keeps its book's classification; there is no picker step.
-  const classificationCode =
-    pickedClassificationCode ?? (scopedRevise ? reviseBookQuery.data?.classification_code ?? null : null)
+  // A revision starts from its book's classification.
+  const classificationCode = pickedClassificationCode ?? reviseBookQuery.data?.classification_code ?? null
   // Two-stage to avoid a race: the snapshot is fetched here; the schema-gated
   // effect below applies `form.reset` only once the fields are actually
   // registered. Resetting the instant the fetch resolves silently drops values
@@ -970,7 +968,7 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
       // Revise mode: only the committed save regenerates a new version under
       // the existing book's ref (the backend requires commit=True for it). A
       // scoped author's preview carries it too: it authorizes that preview.
-      revise_of_book_id: scopedRevise ? reviseBookId ?? undefined : undefined,
+      revise_of_book_id: scoped ? reviseBookId ?? undefined : undefined,
       // Revise mode keeps the book's level server-side; state stays 'general' there.
       confidentiality,
       stationery: stationery ?? undefined,
@@ -1972,7 +1970,7 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
                   <div className="flex shrink-0 flex-wrap items-center gap-2 sm:ms-auto sm:flex-nowrap">
                     <PreviewActions
                       onEditFields={() => setActiveTab('fields')}
-                      onNewForm={() => {
+                      onNewForm={!scoped && !canStartService(selectedTemplate, has) ? undefined : () => {
                         discardDraft(selectedTemplate)
                         const params = new URLSearchParams(searchParams)
                         params.delete('tab')
@@ -2157,7 +2155,7 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
                             : previewChanged ? t('application.previewChanged')
                             : t('application.previewFirstHint')}
                         </p>
-                        <Button
+                        {(!startsWord || scoped || canStartWordPaper(has)) && <Button
                           type={startsWord ? 'button' : 'submit'}
                           onClick={startsWord ? () => { setSubmitError(null); void handlePreview() } : undefined}
                           variant="commit"
@@ -2169,7 +2167,7 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
                           {generateMutation.isPending || wordSessionMutation.isPending ? t('common.loading')
                             : startsWord ? t('application.startWord') : t('application.actions.preview')}
                           {isAr ? <ArrowLeft className="size-4" aria-hidden /> : <ArrowRight className="size-4" aria-hidden />}
-                        </Button>
+                        </Button>}
                       </div>
                       </fieldset>
                     </form>
@@ -2451,7 +2449,8 @@ function PreviewActions({
   onNewForm,
 }: {
   onEditFields: () => void
-  onNewForm: () => void
+  /** Absent for someone who corrects this form but cannot start one. */
+  onNewForm?: () => void
 }): React.JSX.Element {
   const { t } = useTranslation()
 
@@ -2465,14 +2464,14 @@ function PreviewActions({
         <Pencil className="h-3 w-3 shrink-0" />
         {t('application.editFields')}
       </button>
-      <button
+      {onNewForm && <button
         type="button"
         onClick={onNewForm}
         className="inline-flex min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-hairline bg-surface px-3 py-1.5 text-[0.78em] font-medium text-muted-foreground hover:bg-surface-tinted hover:text-foreground md:min-h-0"
       >
         <RotateCcw className="h-3 w-3 shrink-0" />
         {t('application.newForm')}
-      </button>
+      </button>}
     </>
   )
 }

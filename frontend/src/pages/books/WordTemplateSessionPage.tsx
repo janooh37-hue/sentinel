@@ -4,10 +4,11 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/lib/toast'
 
-import { api, ApiError, apiErrorMessage } from '@/lib/api'
+import { api, apiErrorMessage } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { PageError } from '@/pages/PageError'
 import { nothingToShow } from '@/lib/keptRead'
+import { DashboardAlert } from '@/components/dashboard/DashboardAlert'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { RECORDS_CAP } from '@/lib/paperAccess'
 import { useCapabilities } from '@/lib/useCapabilities'
@@ -53,7 +54,7 @@ export function WordTemplateSessionPage(): React.JSX.Element {
     queryFn: () => api.getTemplateSession(id),
     enabled: active,
     refetchInterval: ({ state }) =>
-      !active || (state.error instanceof ApiError && state.error.code === 'TEMPLATE_SESSION_NOT_FOUND') ? false : 1000,
+      !active || (state.error && state.data === undefined) ? false : 1000,
     retry: false,
   })
   const session = sessionQuery.data
@@ -66,20 +67,13 @@ export function WordTemplateSessionPage(): React.JSX.Element {
     setSaveHistory({ ...saveHistory, times: [...saveHistory.times, lastPutAt] })
   }
   if (nothingToShow(sessionQuery)) return <PageError error={sessionQuery.error} retry={sessionQuery.refetch} />
-  if (sessionQuery.error) return (
-    <div className="space-y-3 p-3 sm:p-6">
-      <p role="alert" className="text-destructive-text">{apiErrorMessage(sessionQuery.error)}</p>
-      <Button variant="secondary" className="min-h-11" onClick={() => navigate(recordsHome, { replace: true })}>
-        {t(has(RECORDS_CAP) ? 'books.record.back' : 'books.record.backToLedger')}
-      </Button>
-    </div>
-  )
   if (!session) return <p className="p-3 text-muted-foreground sm:p-6">{t('common.loading')}</p>
   const busy = finishMutation.isPending || discardMutation.isPending
 
   return (
     <div className="flex flex-1 flex-col overflow-auto bg-background lg:overflow-hidden" dir={i18n.language.startsWith('ar') ? 'rtl' : 'ltr'}>
       <div className="h-2 shrink-0 bg-[#0d2845]" aria-hidden />
+      {sessionQuery.isError && <DashboardAlert className="m-3 shrink-0" message={t('common.refreshFailed')} onRetry={sessionQuery.refetch} />}
       <header className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-b border-hairline bg-surface px-3 py-2.5 sm:gap-x-6 sm:gap-y-3 sm:px-6 sm:py-3">
         <h1 className="min-w-0 text-base font-semibold sm:text-lg"><bdi dir="auto">{session.name.replace(/\.docx$/i, '')}</bdi></h1>
         <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap sm:items-center lg:ms-auto">

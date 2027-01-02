@@ -30,8 +30,8 @@ import { QUICK_ACTION_IDS } from '@/lib/dashboardLayout'
 import { DUTY_COVER_READ_CAPS } from '@/lib/dutyCover'
 import { FRIDAY_DUTY_READ_CAPS } from '@/lib/fridayDutyAccess'
 import { refuse, useKeptRead } from '@/lib/keptRead'
-import { BOOKS_LEDGER_CAP, canOpenPapers, EMAIL_CAP, RECORDS_CAP } from '@/lib/paperAccess'
-import { applyPermissionChanges, type AccessState, type PermissionChange } from '@/lib/permissionGroups'
+import { BOOKS_LEDGER_CAP, canOpenPapers, canStartService, EMAIL_CAP, RECORDS_CAP } from '@/lib/paperAccess'
+import { applyPermissionChanges, withOwnPapers, type AccessState, type PermissionChange } from '@/lib/permissionGroups'
 import {
   localizeCapability,
   type CapabilityCatalog,
@@ -467,11 +467,11 @@ function PermissionsWorkspace(): React.JSX.Element {
   const access = useMemo<AccessState | null>(
     () =>
       permissions
-        ? {
+        ? withOwnPapers({
             effective: new Set(permissions.effective),
             roleDefaults: new Set(permissions.role_defaults),
             ceiling: permissions.ceiling === null ? null : new Set(permissions.ceiling),
-          }
+          }, permissions.overrides['books.author'] === 'deny')
         : null,
     [permissions],
   )
@@ -564,7 +564,8 @@ function PermissionsWorkspace(): React.JSX.Element {
     ...(canCreateRecords
       ? [
           ...serviceItems.filter(
-            (item) => item.capability != null && effective.has(item.capability),
+            (item) => item.capability != null && effective.has(item.capability) &&
+              canStartService(item.id, (id) => access?.effective.has(id) === true),
           ),
           ...(effective.has('documents.duty_transfer') && effective.has('books.service.General Book')
             ? [dutyTransferItem]

@@ -83,6 +83,21 @@ describe('deviceCache', () => {
     stop()
   })
 
+  it.each([403, 404])('keeps a page from coming back in an outage once the server answered %i', async (status) => {
+    const client = new QueryClient({ queryCache: createQueryCache(), defaultOptions: { queries: { retry: false } } })
+    const keys = [['vehicle', 101], ['ledger-entry', 42, 'mine'], ['signature-editor', 42, 'measured'], ['employee-detail', 'G1', true], ['books', 'detail', 5], ['store', 'counts', 3]]
+    for (const queryKey of keys) {
+      client.setQueryData(queryKey, { id: 1 })
+      for (const answer of [status, 503]) {
+        await client.fetchQuery({ queryKey, queryFn: () => Promise.reject(new ApiError(answer, 'x', 'x')) }).catch(() => undefined)
+        expect(client.getQueryData(queryKey), queryKey.join()).toBeUndefined()
+      }
+    }
+    client.setQueryData(['vehicle', 7], { id: 7 })
+    await client.fetchQuery({ queryKey: ['vehicle', 7], queryFn: () => Promise.reject(new ApiError(503, 'x', 'x')) }).catch(() => undefined)
+    expect(client.getQueryData(['vehicle', 7])).toEqual({ id: 7 })
+  })
+
   it('stores no plain text, no other query, and no mail, violation or record rows', async () => {
     const put = vi.spyOn(crypto.subtle, 'encrypt')
     await saveWith((client) => {

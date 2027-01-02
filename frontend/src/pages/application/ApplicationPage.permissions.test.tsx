@@ -335,9 +335,12 @@ describe('ApplicationPage service permissions', () => {
     ['documents.generate', ['books.view', 'books.service.General Book']],
     ['books.view', ['documents.generate', 'books.service.General Book']],
     ['service access', ['documents.generate', 'books.view']],
-  ])('does not show or deep-link a service missing %s', async (_missing, allowed) => {
-    capabilityState.allowed = new Set([...allowed, 'training.view'])
+  ])('does not show or deep-link a service missing %s', async (missing, allowed) => {
+    capabilityState.allowed = new Set([...allowed, 'books.create', 'books.edit', 'training.view'])
     renderPage('/services/general_book')
+    // Without the first two, `App.tsx` closes the route before this page.
+    if (missing === 'service access') expect(await screen.findByRole('heading', { level: 1, name: i18n.t('notFound.title') })).toBeVisible()
+    else await screen.findByRole('heading', { level: 1 })
     expect(screen.queryByText('subject')).not.toBeInTheDocument()
     cleanup()
     renderPage()

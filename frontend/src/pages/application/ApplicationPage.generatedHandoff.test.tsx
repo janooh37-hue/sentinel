@@ -486,19 +486,29 @@ describe('ApplicationPage generated handoff reset', () => {
     expect(await screen.findByRole('combobox', { name: 'Company form' })).toHaveValue('protect')
   })
 
-  it('keeps the saved result of a correction for someone who cannot start a new paper', async () => {
-    for (const cap of ['books.create', 'books.templates']) capState.denied.add(cap)
+  it('corrects a General Book as a new version of it, for someone who cannot start one', async () => {
+    for (const cap of ['books.create', 'books.author', 'books.templates']) capState.denied.add(cap)
     mockedApi.listTemplates.mockResolvedValue({
       items: [{ id: 'General Book', name_en: 'General Book', name_ar: 'General Book', category: 'admin' }],
     } as never)
-    mockedApi.getBook.mockResolvedValue({ id: 42, versions: [{ id: 9 }] } as never)
+    mockedApi.getTemplateFields.mockResolvedValue({
+      meta: {}, fields: [{ id: 'body', type: 'arabic_rich_full' }], attachment_slots: [],
+    } as never)
+    mockedApi.getBook.mockResolvedValue({ id: 42, classification_code: '5/1', versions: [{ id: 9 }] } as never)
     mockedApi.getBookVersionFields.mockResolvedValue({ fields: { subject: 'Revised' } } as never)
-    renderPage('/services/general_book?employee_id=G1&revise=42')
+    renderPage('/services/general_book?revise=42')
     await waitFor(() => expect(screen.getByRole('textbox', { name: 'Subject' })).toHaveValue('Revised'))
+    expect(screen.queryByRole('button', { name: en.application.startWord })).not.toBeInTheDocument()
     await startPendingSave(userEvent.setup())
+    expect(mockedApi.generateDocument).toHaveBeenLastCalledWith(expect.objectContaining({
+      commit: true, revise_of_book_id: 42, classification_code: '5/1',
+    }))
+    expect(mockedApi.createWordBook).not.toHaveBeenCalled()
+
     await act(async () => jobStatusState.handlers.get('job-2')?.(completedSavedJob('job-2')))
     expect(screen.queryByRole('heading', { level: 1, name: i18n.t('notFound.title') })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Fields' })).toBeVisible()
+    expect(screen.getByRole('button', { name: en.application.editFields })).toBeVisible()
+    expect(screen.queryByRole('button', { name: en.application.newForm })).not.toBeInTheDocument()
   })
 
   it('names the person on a returned form the user may no longer choose, and still adds it to an email', async () => {

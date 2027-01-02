@@ -6,6 +6,7 @@ RED → implement → GREEN.
 from __future__ import annotations
 
 import secrets
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
@@ -270,6 +271,24 @@ def test_denied_author_is_refused_before_a_number_is_reserved(api_db, monkeypatc
         json={"template_id": "Report", "employee_id": None, "fields": {}},
     )
     assert rendered.json()["error"]["code"] == "REPORT_WORD_ONLY"
+
+
+def test_a_temporary_grant_does_not_erase_a_denied_author(api_db):
+    from app.core.clock import utcnow
+    from app.services import book_service
+
+    user = _make_user(api_db, role="operator")
+    perm_service.set_user_override(api_db, user.id, "books.create", "grant")
+    perm_service.set_user_override(api_db, user.id, "books.author", "deny")
+    until = utcnow() + timedelta(hours=1)
+    perm_service.set_user_override(api_db, user.id, "books.author", "grant", expires_at=until)
+    assert book_service.may_author(api_db, user)
+    row = api_db.get(UserPermission, (user.id, "books.author"))
+    row.expires_at = utcnow() - timedelta(minutes=1)
+    perm_service.commit_overrides(api_db, user.id)
+    assert not book_service.may_author(api_db, user)
+    perm_service.sweep_expired_grants(api_db)
+    assert not book_service.may_author(api_db, user)
 
 
 # ---------------------------------------------------------------------------

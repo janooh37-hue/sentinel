@@ -794,6 +794,15 @@ describe('attendance print setup', () => {
     expect(window.print).not.toHaveBeenCalled()
   })
 
+  it.each(['attendance', 'activity'])('replaces the %s print page when the employee never loaded, and opens it on retry', async (kind) => {
+    getEmployeeDetail.mockRejectedValueOnce(new ApiError(503, 'UNAVAILABLE', 'down'))
+    renderAt(`/employees/G3190/${kind}/print?lang=en`)
+    expect(await screen.findByRole('heading', { level: 1, name: i18n.t('pageError.title') })).toBeVisible()
+    expect(screen.queryByText(i18n.t('statementPrint.employeeFailed'))).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: i18n.t('common.retry') }))
+    await waitFor(() => expect(sheet()).toBeInTheDocument())
+  })
+
   it('fetches each month and the previous duty date separately', async () => {
     renderAt('/employees/G3190/attendance/print?mode=custom&from=2026-06-15&to=2026-09-10&lang=en')
     await waitFor(() => expect(sheet()).toBeInTheDocument())

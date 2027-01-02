@@ -134,6 +134,10 @@ function permissionFixture(over: Partial<UserPermissionRead> = {}): UserPermissi
   }
 }
 
+/** Someone who may start papers, so the preview offers General Book. */
+const creatorFixture = (): UserPermissionRead =>
+  permissionFixture({ effective: [...permissionFixture().effective, 'books.create'], overrides: { 'books.create': 'grant' } })
+
 const pendingRequest: PermissionRequestRead = {
   id: 90,
   user_id: operator.id,
@@ -451,9 +455,10 @@ describe('PermissionsPage', () => {
 
   it('rolls back a failed save and blocks other changes until it settles', async () => {
     const deferred = createDeferred<UserPermissionRead>()
-    renderPage(permissionFixture(), { requests: [] })
+    renderPage(creatorFixture(), { requests: [] })
     vi.mocked(api.setUserPermissionsBulk).mockReturnValue(deferred.promise)
     const mirror = await openDesktopPreview()
+    expect(within(mirror).getAllByText('General Book').length).toBeGreaterThan(0)
     const group = await openGroup('General Book & Reports')
     const only = choice(group, 'General Book', 'See only')
     await userEvent.click(only)
@@ -485,6 +490,28 @@ describe('PermissionsPage', () => {
     const group = await openGroup('Vehicles')
     expect(choice(group, 'Vehicle Fines', 'See only')).toBeChecked()
     expect(within(group).queryByRole('switch', { name: 'Manage vehicles' })).not.toBeInTheDocument()
+  })
+
+  it('shows that creating records brings editing own papers, and switches it off by denying it', async () => {
+    const creator = creatorFixture()
+    renderPage(creator, {
+      requests: [],
+      capabilities: [
+        ...capabilities,
+        catalogEntry('books.create', 'books', 'Create records', 'Start new records.'),
+        catalogEntry('books.author', 'books', 'Edit own papers', 'Only the papers the person created.'),
+      ],
+    })
+    const group = await openGroup('General Book & Reports')
+    const own = within(group).getByRole('switch', { name: 'Edit own papers' })
+    expect(own).toBeChecked()
+    vi.mocked(api.setUserPermissionsBulk).mockResolvedValueOnce({ ...creator, overrides: { ...creator.overrides, 'books.author': 'deny' } })
+    await userEvent.click(own)
+    await waitFor(() => expect(saved()).toEqual([[operator.id, [{ capability: 'books.author', effect: 'deny' }]]]))
+    await waitFor(() => expect(own).not.toBeChecked())
+    await waitFor(() => expect(own).toHaveAttribute('aria-disabled', 'false'))
+    await userEvent.click(own)
+    await waitFor(() => expect(saved()[1]).toEqual([operator.id, [{ capability: 'books.author', effect: null }]]))
   })
 
   it('resets a service to the role', async () => {
@@ -935,7 +962,7 @@ describe('PermissionsPage', () => {
   })
 
   it('keeps the desktop mirror unmounted until the workspace preview strip is opened', async () => {
-    renderPage()
+    renderPage(creatorFixture())
 
     await screen.findByRole('region', { name: 'Permissions by service' })
     expect(screen.queryByTestId('mirror-device')).not.toBeInTheDocument()

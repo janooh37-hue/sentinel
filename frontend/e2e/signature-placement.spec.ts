@@ -140,7 +140,7 @@ class SyntheticApi {
   imageOutcomes: ImageOutcome[] = []
   identifyMode = false
 
-  private revision = 3
+  revision = 3
   private pageCount = 1
   private defaultPosition = { page: 1, x: 0.3, y: 0.4 }
   private position = { ...this.defaultPosition }
@@ -762,12 +762,23 @@ test('a failed refresh keeps the unsaved draft and its leave warning', async ({ 
   const moved = await left.inputValue()
 
   // Someone else saved first, and the server is down when the page asks for their version.
-  await page.route(/\/documents\/\d+\/signature/, (route) => route.request().method() === 'GET'
-    ? route.fulfill({ status: 503, json: { error: { code: 'UNAVAILABLE', message: 'down', details: {} } } })
-    : route.fulfill({ status: 409, json: { error: { code: 'SIGNATURE_REVISION_CONFLICT', message: 'changed', details: {} } } }))
+  let down = true
+  await page.route(/\/documents\/\d+\/signature/, (route) => {
+    if (!down) return route.fallback()
+    const [status, code] = route.request().method() === 'GET' ? [503, 'UNAVAILABLE'] : [409, 'SIGNATURE_REVISION_CONFLICT']
+    return route.fulfill({ status, json: { error: { code, message: 'synthetic', details: {} } } })
+  })
   await page.getByRole('button', { name: copy.save }).click()
   await expect(page.getByText("Couldn't refresh. Showing the last loaded data.")).toBeVisible({ timeout: 15_000 })
   await expect(left).toHaveValue(moved)
+
+  // The server is back, with the document at a later revision.
+  down = false
+  backend.revision += 1
+  await page.getByRole('alert').filter({ hasText: "Couldn't refresh" }).getByRole('button').click()
+  await expect(page.getByText("Couldn't refresh. Showing the last loaded data.")).toBeHidden()
+  await expect(left).toHaveValue(moved)
+  await expect(page.getByText('Your position is kept but not saved.')).toBeVisible()
 
   await page.getByRole('button', { name: copy.cancel }).click()
   await expect(page.getByRole('dialog', { name: copy.unsavedTitle })).toBeVisible()
