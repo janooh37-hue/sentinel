@@ -8,14 +8,14 @@
     <link rel="icon" href="/favicon-16.png?v=wordmark-1" sizes="16x16" type="image/png" />
     <link rel="icon" href="/favicon-32.png?v=wordmark-1" sizes="32x32" type="image/png" />
     <link rel="manifest" href="/manifest.webmanifest?v=3" />
-    <meta name="theme-color" content="#f5f4f1" />
+    <meta name="theme-color" content="#f1f5f8" />
     <script>
       (() => {
         let dark = false
         try { dark = localStorage.getItem('gssg.theme') === 'dark' } catch {}
         if (dark) document.documentElement.dataset.theme = 'dark'
         document.documentElement.style.colorScheme = dark ? 'dark' : 'light'
-        document.querySelector('meta[name="theme-color"]').content = dark ? '#0a0e18' : '#f5f4f1'
+        document.querySelector('meta[name="theme-color"]').content = dark ? '#0a0e18' : '#f1f5f8'
       })()
     </script>
     <meta name="apple-mobile-web-app-title" content="GSSG Manager" />
