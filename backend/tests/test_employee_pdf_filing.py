@@ -6,7 +6,7 @@ import base64
 import io
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from urllib.parse import unquote
+from urllib.parse import quote, unquote
 
 import pymupdf
 import pytest
@@ -135,6 +135,28 @@ def test_profile_pdf_persistence_scope_and_download(api_db: Session, isolated_va
     )
     assert r_b64.status_code == 200
     assert base64.b64decode(r_b64.text) == pdf_bytes
+
+
+def test_profile_pdf_download_supports_single_range_with_arabic_name(
+    api_db: Session, isolated_vault: Path
+) -> None:
+    mgr = _user(api_db, "manager", "mgr-range@x.ae")
+    emp = _employee(api_db, "G1103")
+    client = _client(api_db, mgr)
+    pdf = _make_pdf_bytes("Range")
+    saved = vault_service.save_upload(
+        emp.id, "profile_pdfs", "Range Scan.pdf", pdf, document_name="شهادة طبية 50%"
+    )
+    url = f"/api/v1/employees/{emp.id}/vault/profile_pdfs/{quote(saved.filename, safe='')}/download"
+
+    r = client.get(url, headers={"Range": "bytes=0-3"})
+    assert r.status_code == 206
+    assert r.content == pdf[:4]
+    assert r.headers["content-range"] == f"bytes 0-3/{len(pdf)}"
+
+    full = client.get(url, headers={"Range": "bytes=0-1,3-4"})
+    assert full.status_code == 200
+    assert full.content == pdf
 
 
 def test_manage_filed_pdf_without_overwriting_another_file(

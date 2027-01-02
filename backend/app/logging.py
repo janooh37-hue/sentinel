@@ -15,6 +15,8 @@ from typing import Any
 
 from app.config import Settings
 
+QUIET_LOGGERS = ("watchfiles", "httpx", "httpcore")
+
 
 class _JsonFormatter(logging.Formatter):
     """Minimal JSON formatter — no external dep on python-json-logger."""
@@ -37,10 +39,29 @@ class _JsonFormatter(logging.Formatter):
 
 _STDLIB_RECORD_KEYS = frozenset(
     {
-        "args", "asctime", "created", "exc_info", "exc_text", "filename",
-        "funcName", "levelname", "levelno", "lineno", "message", "module",
-        "msecs", "msg", "name", "pathname", "process", "processName",
-        "relativeCreated", "stack_info", "thread", "threadName", "taskName",
+        "args",
+        "asctime",
+        "created",
+        "exc_info",
+        "exc_text",
+        "filename",
+        "funcName",
+        "levelname",
+        "levelno",
+        "lineno",
+        "message",
+        "module",
+        "msecs",
+        "msg",
+        "name",
+        "pathname",
+        "process",
+        "processName",
+        "relativeCreated",
+        "stack_info",
+        "thread",
+        "threadName",
+        "taskName",
     }
 )
 
@@ -62,8 +83,9 @@ def configure_logging(settings: Settings) -> None:
     console = logging.StreamHandler(stream=sys.stderr)
     if settings.dev_mode:
         console.setFormatter(
-            logging.Formatter("%(asctime)s %(levelname)-7s %(name)s | %(message)s",
-                              datefmt="%H:%M:%S")
+            logging.Formatter(
+                "%(asctime)s %(levelname)-7s %(name)s | %(message)s", datefmt="%H:%M:%S"
+            )
         )
     else:
         console.setFormatter(_JsonFormatter())
@@ -78,5 +100,5 @@ def configure_logging(settings: Settings) -> None:
 
     # The headless server disables uvicorn.access because DAV request paths
     # contain bearer tokens; app-level diagnostics log redacted request shape.
-    for noisy in ("watchfiles",):
+    for noisy in QUIET_LOGGERS:
         logging.getLogger(noisy).setLevel(logging.WARNING)
