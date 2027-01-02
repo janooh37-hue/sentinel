@@ -118,10 +118,10 @@ it.each([
   await waitFor(() => expect(lists).toHaveLength(1))
   expect(lists[0]!.get('workspace')).toBe(box ? 'team' : 'department')
   expect(lists[0]!.get('department')).toBe(inbox[0] ?? null)
-  expect(screen.queryAllByRole('combobox', { name: 'Department' }).length > 0).toBe(inbox.length > 0)
+  expect(screen.queryAllByRole('combobox', { name: 'Department', hidden: true }).length > 0).toBe(inbox.length > 0)
   expect(folderRequests > 0).toBe(folders)
   // Writing for the department stays open to every member.
-  expect(screen.queryAllByRole('button', { name: 'Compose' }).length > 0).toBe(mine.length > 0)
+  expect(screen.queryAllByRole('button', { name: 'New message' }).length > 0).toBe(mine.length > 0)
   team.unmount()
 
   // Without the folder's own place, its link opens the person's inbox.
