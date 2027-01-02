@@ -486,6 +486,21 @@ describe('ApplicationPage generated handoff reset', () => {
     expect(await screen.findByRole('combobox', { name: 'Company form' })).toHaveValue('protect')
   })
 
+  it('keeps the saved result of a correction for someone who cannot start a new paper', async () => {
+    for (const cap of ['books.create', 'books.templates']) capState.denied.add(cap)
+    mockedApi.listTemplates.mockResolvedValue({
+      items: [{ id: 'General Book', name_en: 'General Book', name_ar: 'General Book', category: 'admin' }],
+    } as never)
+    mockedApi.getBook.mockResolvedValue({ id: 42, versions: [{ id: 9 }] } as never)
+    mockedApi.getBookVersionFields.mockResolvedValue({ fields: { subject: 'Revised' } } as never)
+    renderPage('/services/general_book?employee_id=G1&revise=42')
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'Subject' })).toHaveValue('Revised'))
+    await startPendingSave(userEvent.setup())
+    await act(async () => jobStatusState.handlers.get('job-2')?.(completedSavedJob('job-2')))
+    expect(screen.queryByRole('heading', { level: 1, name: i18n.t('notFound.title') })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Fields' })).toBeVisible()
+  })
+
   it('names the person on a returned form the user may no longer choose, and still adds it to an email', async () => {
     mobile.value = true
     mockedApi.getEmployeeLookup.mockRejectedValue(new ApiError(404, 'EMPLOYEE_NOT_FOUND', 'Not found'))
