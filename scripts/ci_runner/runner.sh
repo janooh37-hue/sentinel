@@ -38,11 +38,12 @@ run() {
     --jq .encoded_jit_config)" || { echo "GitHub refused a runner configuration." >&2; sleep 60; exit 1; }
   export ACTIONS_RUNNER_INPUT_JITCONFIG
   # No host folder and no Docker socket: a job cannot see this computer's files or keys.
-  # /dev/shm holds the test databases; Docker's own is small and cannot run the scripts
-  # that some tests write there. pytest counts the host's CPUs unless told.
+  # /dev/shm holds the test databases. Docker's own is too small (the backup tests need
+  # more than 3 GB free, not used) and cannot run the scripts that some tests write there.
+  # pytest counts the host's CPUs unless told.
   exec docker run --rm --init --name "$name" --label sentinel-ci=1 \
     --cpus 4 --memory 6g --memory-swap 6g --pids-limit 4096 \
-    --tmpfs /dev/shm:exec,nosuid,nodev,size=3g,mode=1777 \
+    --tmpfs /dev/shm:exec,nosuid,nodev,size=8g,mode=1777 \
     --env ACTIONS_RUNNER_INPUT_JITCONFIG --env PYTEST_XDIST_AUTO_NUM_WORKERS=4 \
     --volume sentinel-ci-cache:/home/runner/.cache "$image"
 }
