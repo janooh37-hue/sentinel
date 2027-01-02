@@ -635,6 +635,10 @@ def test_permanent_and_non_opted_in_reads_are_never_retried(
 
 def test_wire_logs_do_not_reveal_the_provider_or_employee_filter(caplog):
     caplog.set_level(logging.DEBUG)
+    # The app configuration silences these loggers at WARNING; enable them here
+    # to prove the provider filter, not the level, keeps its URLs out of logs.
+    caplog.set_level(logging.DEBUG, logger="httpcore.connection")
+    caplog.set_level(logging.INFO, logger="httpx")
 
     def handler(request):
         logging.getLogger("httpcore.connection").debug(

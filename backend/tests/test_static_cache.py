@@ -9,8 +9,11 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
+from starlette.responses import FileResponse
 
+from app.core.web import ImmutableStaticFiles
 from app.main import create_app
 
 
@@ -84,3 +87,48 @@ def test_unknown_api_path_is_json_404_not_the_spa(monkeypatch, tmp_path):
     assert r.headers["Content-Type"].startswith("application/json")
     # Client-side routes still get the SPA shell.
     assert client.get("/books/5").headers["Content-Type"].startswith("text/html")
+
+
+def test_asset_path_with_backslashes_never_reaches_static_lookup(monkeypatch, tmp_path):
+    client = _client(monkeypatch, tmp_path)
+    looked_up: list[str] = []
+    monkeypatch.setattr(
+        ImmutableStaticFiles,
+        "lookup_path",
+        lambda _self, path: looked_up.append(path) or ("", None),
+    )
+    r = client.get("/assets/%5C%5Cother.example%5Cshare%5Cx")
+    assert r.status_code == 404
+    assert looked_up == []
+
+
+@pytest.mark.parametrize("path", ["/%5C%5Cother.example%5Cshare%5Cx", "/%2F%2Fother.example/share"])
+def test_spa_fallback_rejects_windows_network_paths(monkeypatch, tmp_path, path):
+    client = _client(monkeypatch, tmp_path)
+    r = client.get(path)
+    assert r.status_code == 404
+    assert "<title>t</title>" not in r.text
+    assert not r.headers["Content-Type"].startswith("text/html")
+
+
+def test_single_range_header_is_served(monkeypatch, tmp_path):
+    client = _client(monkeypatch, tmp_path)
+    r = client.get("/sw.js", headers={"Range": "bytes=0-3"})
+    assert r.status_code == 206
+    assert r.content == b"// s"
+    assert r.headers["Content-Range"] == "bytes 0-3/5"
+
+
+@pytest.mark.parametrize("value", ["bytes=0-1,3-4", "bytes=" + "1" * 50_000])
+def test_unsafe_range_headers_never_reach_the_file_parser(monkeypatch, tmp_path, value):
+    client = _client(monkeypatch, tmp_path)
+    parsed: list[str] = []
+    monkeypatch.setattr(
+        FileResponse,
+        "_parse_range_header",
+        staticmethod(lambda header, _size: parsed.append(header) or [(0, 1)]),
+    )
+    r = client.get("/sw.js", headers={"Range": value})
+    assert r.status_code == 200
+    assert r.content == b"// sw"
+    assert parsed == []
