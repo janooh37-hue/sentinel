@@ -2,9 +2,83 @@
 
 from __future__ import annotations
 
+import re
+from collections.abc import Iterable
+
 from fastapi.staticfiles import StaticFiles
-from starlette.responses import Response
-from starlette.types import Scope
+from starlette.responses import PlainTextResponse, Response
+from starlette.types import ASGIApp, Receive, Scope, Send
+
+_MAX_RANGE_BYTES = 128
+_SINGLE_BYTE_RANGE = re.compile(r"bytes=(?:\d{1,19}-\d{0,19}|-\d{1,19})", re.IGNORECASE)
+
+
+def is_unsafe_request_path(path: str) -> bool:
+    """Whether Windows could treat ``path`` as a network (UNC/device) path.
+
+    Backslashes and a leading ``//`` are alternate separators on Windows. The
+    file routes run on Windows, where resolving either form can contact another
+    computer before a containment check refuses it.
+    """
+    return "\\" in path or path.startswith("//")
+
+
+def _is_single_byte_range(value: bytes) -> bool:
+    try:
+        text = value.decode("ascii").strip()
+    except UnicodeDecodeError:
+        return False
+    return len(text) <= _MAX_RANGE_BYTES and _SINGLE_BYTE_RANGE.fullmatch(text) is not None
+
+
+def filter_range_headers(
+    headers: Iterable[tuple[bytes, bytes]], *, allow_single_range: bool
+) -> list[tuple[bytes, bytes]]:
+    """Drop Range headers that would make Starlette's parser work excessively.
+
+    Starlette parses many byte ranges in quadratic time and handles an
+    unbounded header slowly enough to block the event loop. The employee page
+    never needs partial files; the staff app needs one normal byte range for
+    PDF viewers and downloads, and no more.
+    """
+    items = list(headers)
+    ranges = [value for name, value in items if name.lower() == b"range"]
+    if not ranges:
+        return items
+    keep = (
+        ranges[0]
+        if allow_single_range and len(ranges) == 1 and _is_single_byte_range(ranges[0])
+        else None
+    )
+    if keep is None:
+        return [header for header in items if header[0].lower() != b"range"]
+    return [header for header in items if header[0].lower() != b"range" or header[1] == keep]
+
+
+class RequestGuardMiddleware:
+    """Reject Windows network paths and unsafe ``Range`` headers before routing.
+
+    Backslash or leading-double-slash paths are refused with a 404 before any
+    static or API route can touch the filesystem. Unsafe Range headers are
+    removed from the request instead of parsed; normal single byte ranges pass
+    through when the app allows them.
+    """
+
+    def __init__(self, app: ASGIApp, *, allow_single_range: bool) -> None:
+        self.app = app
+        self.allow_single_range = allow_single_range
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        if is_unsafe_request_path(scope["path"]):
+            await PlainTextResponse("Not found", status_code=404)(scope, receive, send)
+            return
+        scope["headers"] = filter_range_headers(
+            scope.get("headers", []), allow_single_range=self.allow_single_range
+        )
+        await self.app(scope, receive, send)
 
 
 class ImmutableStaticFiles(StaticFiles):
@@ -82,4 +156,10 @@ class BodySizeLimitMiddleware:
         await send({"type": "http.response.body", "body": body})
 
 
-__all__ = ["BodySizeLimitMiddleware", "ImmutableStaticFiles"]
+__all__ = [
+    "BodySizeLimitMiddleware",
+    "ImmutableStaticFiles",
+    "RequestGuardMiddleware",
+    "filter_range_headers",
+    "is_unsafe_request_path",
+]
