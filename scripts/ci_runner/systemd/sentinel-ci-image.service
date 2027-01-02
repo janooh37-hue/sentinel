@@ -1,0 +1,7 @@
+[Unit]
+Description=Rebuild the Sentinel CI runner image when GitHub releases a new runner
+
+[Service]
+Type=oneshot
+Environment=GH_PROMPT_DISABLED=1
+ExecStart=%h/.local/lib/sentinel-ci-runner/runner.sh build

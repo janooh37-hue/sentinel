@@ -1,0 +1,13 @@
+[Unit]
+Description=Sentinel CI runner %i (one job per start)
+StartLimitIntervalSec=0
+
+[Service]
+Environment=GH_PROMPT_DISABLED=1
+ExecStart=%h/.local/lib/sentinel-ci-runner/runner.sh run %i
+ExecStopPost=-/usr/bin/docker rm --force sentinel-ci-%i
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=default.target
