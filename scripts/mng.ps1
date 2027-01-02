@@ -41,7 +41,7 @@ param(
     [int] $Tail = 40,
     [switch] $Stderr,
     [switch] $Json,
-    [ValidateSet('app', 'stdout', 'stderr', 'events')]
+    [ValidateSet('app', 'stdout', 'stderr', 'events', 'portal')]
     [string] $Source = 'app',
     [ValidateSet('Debug', 'Info', 'Warning', 'Error', 'Critical')]
     [string] $Level,
@@ -495,7 +495,7 @@ function Start-MngPortal {
             Start-Sleep -Milliseconds 500
         }
     } catch {
-        Write-Warning "The employee page is not running: $($_.Exception.Message) Read data\logs\portal-stderr.log, then run mng restart."
+        Write-Warning "The employee page is not running: $($_.Exception.Message) Run mng logs -Source portal, then mng restart."
     }
 }
 
@@ -533,7 +533,7 @@ function Set-MngServiceState([string] $Name, [bool] $Running) {
             $controller.WaitForStatus($desired, [timespan]::FromSeconds(30))
         }
     } catch {
-        $hint = if ($Name -eq $PortalService) { 'data\logs\portal-stderr.log' } else { 'service events (mng logs -Source events)' }
+        $hint = if ($Name -eq $PortalService) { 'mng logs -Source portal' } else { 'service events (mng logs -Source events)' }
         throw "Windows service $Name did not reach $desired; check $hint."
     } finally {
         $controller.Dispose()
@@ -1511,7 +1511,7 @@ function Show-Help {
     Write-Host '    mng update      fetch and approve canonical origin/main; deploy and verify that exact SHA'
     Write-Host '    mng update -Force   bypass CI only (also accepted by deploy)'
     Write-Host '    mng rollback    after a failed migration: restore its database copy and the previous version'
-    Write-Host '    mng logs        app logs; -Source app|stdout|stderr|events, -Level, -Since, -Tail, -Follow'
+    Write-Host '    mng logs        app logs; -Source app|stdout|stderr|events|portal, -Level, -Since, -Tail, -Follow'
     Write-Host '    mng warnings / errors   shortcuts for app warnings and errors; -Stderr selects raw service stderr'
     Write-Host '  start/stop/restart/deploy/update/rollback require an administrator; interactive shells can use UAC.' -ForegroundColor Gray
     Write-Host '  HTTPS fetches use MNG_GIT_USERNAME and MNG_GIT_TOKEN from .env.' -ForegroundColor Gray
