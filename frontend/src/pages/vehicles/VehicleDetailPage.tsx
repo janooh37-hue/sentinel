@@ -80,6 +80,8 @@ import { useUrlOverlay } from '@/lib/urlState'
 import { localized } from '@/lib/language'
 import { NotFoundPage } from '@/pages/NotFoundPage'
 import { PageError } from '@/pages/PageError'
+import { nothingToShow } from '@/lib/keptRead'
+import { DashboardAlert } from '@/components/dashboard/DashboardAlert'
 import { VehicleRecordLink } from './components/VehicleRecordLink'
 
 import {
@@ -524,7 +526,7 @@ export function VehicleDetailPage(): React.JSX.Element {
       : EMPTY_VALUE
 
   if (notFound) return <NotFoundPage />
-  if (vehicleQuery.isError && !vehicle) return <PageError error={vehicleQuery.error} retry={vehicleQuery.refetch} />
+  if (nothingToShow(vehicleQuery)) return <PageError error={vehicleQuery.error} retry={vehicleQuery.refetch} />
 
   return (
     <div className="flex flex-1 flex-col overflow-hidden bg-background">
@@ -577,16 +579,8 @@ export function VehicleDetailPage(): React.JSX.Element {
           </section>
         ) : null}
       >
-        {vehicleQuery.isError ? (
-          <div className="rounded-xl border border-border bg-surface">
-            <EmptyState
-              icon={Car}
-              message={t('common.loadError')}
-              actionLabel={t('common.retry')}
-              onAction={() => void vehicleQuery.refetch()}
-            />
-          </div>
-        ) : !vehicle ? (
+        {vehicleQuery.isError && <DashboardAlert className="mb-3" message={t('common.refreshFailed')} onRetry={vehicleQuery.refetch} />}
+        {!vehicle ? (
           <div className="flex flex-col gap-3">
             <div className="grid gap-3 rounded-xl border border-border bg-surface p-3.5 md:grid-cols-[240px_1fr]">
               <Skeleton className="h-[180px] w-full" />

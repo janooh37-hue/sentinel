@@ -32,6 +32,12 @@ export function useKeptRead<TFetched, TData = TFetched, TKey extends QueryKey = 
   }
 }
 
+/** When a whole page gives way to `PageError`: the first load failed, or access or the
+ *  record is gone. Any other failed refresh keeps the page, with its unsaved work. */
+export function nothingToShow(query: Pick<UseQueryResult, 'isError' | 'data' | 'error'>): boolean {
+  return query.isError && (query.data === undefined || lostAccess(query.error))
+}
+
 /** A refused write says the same as a refused read of what it changes: forget the value,
  *  then ask again. Only a new answer shows it; an outage does not bring it back. */
 export async function refuse(client: QueryClient, queryKey: QueryKey, error: Error): Promise<void> {

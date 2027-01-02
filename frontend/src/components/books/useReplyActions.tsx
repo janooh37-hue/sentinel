@@ -26,7 +26,7 @@ export function useReplyActions(book: BookRead | null | undefined, openOverlay?:
     ? canWriteCategory(has, book.classification_code)
     : RECORD_CATEGORY_CODES.some((code) => canWriteCategory(has, code))
   const canCreateGeneralBook = has('books.service.General Book') && canCreateInCategory
-  if (!book || !user || scopedRoleOf(user) !== null || book.access_scope !== 'full' || !canStartWordPaper(has, user) || !canOpenPapers(has) || !canCreateGeneralBook) return { actions: [], dialog: null }
+  if (!book || !user || scopedRoleOf(user) !== null || book.access_scope !== 'full' || !canStartWordPaper(has) || !canOpenPapers(has) || !canCreateGeneralBook) return { actions: [], dialog: null }
   return {
     actions: [
       { key: 'reply', label: t('books.thread.reply'), icon: <Reply className="h-4 w-4 rtl:-scale-x-100" aria-hidden />, onSelect: () => openOverlay ? openOverlay('reply') : setSelection({ bookId: book.id, kind: 'reply' }) },

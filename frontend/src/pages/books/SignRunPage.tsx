@@ -15,6 +15,7 @@ import type { WordReopenTrigger } from '@/components/books/BookWordActions'
 import { DocumentState } from '@/components/books/DocumentState'
 import { Button } from '@/components/ui/button'
 import { PageError } from '@/pages/PageError'
+import { nothingToShow } from '@/lib/keptRead'
 import { Hint } from '@/components/ui/hint'
 import { IconAction } from '@/components/ui/icon-action'
 import { api, type ApprovalLogItem } from '@/lib/api'
@@ -320,7 +321,7 @@ function SignRun(): React.JSX.Element {
     )
   }
 
-  if (snapshotQuery.isError) return <PageError error={snapshotQuery.error} retry={snapshotQuery.refetch} />
+  if (nothingToShow(snapshotQuery)) return <PageError error={snapshotQuery.error} retry={snapshotQuery.refetch} />
 
   if (!current) {
     const counts = { signed: 0, returned: 0, rejected: 0, forwarded: 0, unavailable: 0 }

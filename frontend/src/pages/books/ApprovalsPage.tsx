@@ -28,6 +28,7 @@ import { RefreshButton } from '@/components/refresh/RefreshButton'
 import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
 import { PageError } from '@/pages/PageError'
+import { nothingToShow } from '@/lib/keptRead'
 import { SkeletonRow } from '@/components/ui/skeleton'
 import { api } from '@/lib/api'
 import type { ApprovalLogItem } from '@/lib/api'
@@ -349,7 +350,7 @@ export function ApprovalsPage(): React.JSX.Element {
     )
   }
 
-  if (summaryQuery.isError || !summary) {
+  if (nothingToShow(summaryQuery) || !summary) {
     return <PageError error={summaryQuery.error} retry={summaryQuery.refetch} />
   }
 

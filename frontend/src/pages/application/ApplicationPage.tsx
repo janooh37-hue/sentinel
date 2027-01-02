@@ -106,7 +106,7 @@ import { prefetchRouteForPath } from '@/lib/prefetchRoute'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { OwnReportSigner } from '@/components/application/OwnReportSigner'
 import { canViewFridayDuty, fridayDutyHref } from '@/lib/fridayDutyAccess'
-import { RECORDS_CAP, canOpenPapers, canSendEmail, canStartService, canWriteCategory } from '@/lib/paperAccess'
+import { RECORDS_CAP, canOpenPapers, canSendEmail, canStartService, canWriteCategory, editsOnlyOwnPapers } from '@/lib/paperAccess'
 import { canUseDocumentServices } from '@/lib/servicePermissions'
 import { useIsMobile } from '@/lib/useIsMobile'
 
@@ -529,7 +529,7 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
     schema.needs_manager = false
   }
   // Their Report carries their own name and signature: nothing to pick or switch off.
-  const ownSigner = selectedTemplate === 'Report' && !scoped && !has('books.edit') ? operator ?? null : null
+  const ownSigner = selectedTemplate === 'Report' && editsOnlyOwnPapers(has, operator) ? operator ?? null : null
   if (schema && ownSigner) {
     schema.fields = schema.fields.filter((field) => field.id !== 'signer_id' && field.id !== 'sign')
   }
@@ -1504,7 +1504,7 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
   // An unknown service, one they may not use, and a paper they could not finish. Correcting
   // a paper, which never owns the draft, opens the same form without starting a new one.
   const unavailable = !!slug && !capabilitiesLoading && templatesQuery.isSuccess &&
-    (!selectedTemplate || (!scoped && mayDraft && !canStartService(selectedTemplate, has, operator)))
+    (!selectedTemplate || (!scoped && mayDraft && !canStartService(selectedTemplate, has)))
   useEffect(() => {
     if (redirectToArabicPaper) {
       navigate({ pathname: serviceHref(redirectToArabicPaper), search: location.search }, { replace: true })
@@ -1557,7 +1557,7 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
   const galleryTemplates = useMemo(
     () => selectedTemplate ? [] : templates.filter(
         (tpl) =>
-          (scoped || canStartService(tpl.id, has, operator)) &&
+          (scoped || canStartService(tpl.id, has)) &&
           !PAPER_LANGUAGES.some(
             (p) => p.ar === tpl.id && templates.some((other) => other.id === p.en),
           ),

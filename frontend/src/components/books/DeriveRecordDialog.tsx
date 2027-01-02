@@ -33,7 +33,7 @@ const ERROR_KEYS: Record<string, string | undefined> = {
 export function DeriveRecordDialog({ book, kind, open, onOpenChange }: Props): React.JSX.Element | null {
   const { user } = useAuth()
   const { has } = useCapabilities()
-  if (!user || scopedRoleOf(user) !== null || book.access_scope !== 'full' || !canStartWordPaper(has, user) || !canOpenPapers(has)) return null
+  if (!user || scopedRoleOf(user) !== null || book.access_scope !== 'full' || !canStartWordPaper(has) || !canOpenPapers(has)) return null
   return (
     <DialogRoot open={open} onOpenChange={onOpenChange}>
       {open && <Body key={`${book.id}-${kind}`} book={book} kind={kind} close={() => onOpenChange(false)} />}

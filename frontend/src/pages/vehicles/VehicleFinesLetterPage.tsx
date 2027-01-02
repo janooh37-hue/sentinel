@@ -37,7 +37,7 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Car, ChevronLeft, ChevronRight, FileText, Loader2 } from 'lucide-react'
+import { ChevronLeft, ChevronRight, FileText, Loader2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { toast } from '@/lib/toast'
@@ -51,6 +51,8 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { ApiError, api } from '@/lib/api'
 import { NotFoundPage } from '@/pages/NotFoundPage'
 import { PageError } from '@/pages/PageError'
+import { nothingToShow } from '@/lib/keptRead'
+import { DashboardAlert } from '@/components/dashboard/DashboardAlert'
 import type { VehicleFineRead } from '@/lib/api'
 import { cn } from '@/lib/utils'
 
@@ -194,7 +196,7 @@ function FinesLetterWizard(): React.JSX.Element {
   ) : null
 
   if (notFound) return <NotFoundPage />
-  if (vehicleQuery.isError && !vehicle) return <PageError error={vehicleQuery.error} retry={vehicleQuery.refetch} />
+  if (nothingToShow(vehicleQuery)) return <PageError error={vehicleQuery.error} retry={vehicleQuery.refetch} />
 
   return (
     <div className="flex flex-1 flex-col overflow-hidden bg-background">
@@ -235,16 +237,8 @@ function FinesLetterWizard(): React.JSX.Element {
       </header>
 
       <div className="flex-1 overflow-y-auto px-4 pb-24 md:px-6">
-        {vehicleQuery.isError ? (
-          <Panel>
-            <EmptyState
-              icon={Car}
-              message={t('common.loadError')}
-              actionLabel={t('common.retry')}
-              onAction={() => void vehicleQuery.refetch()}
-            />
-          </Panel>
-        ) : !vehicle ? (
+        {vehicleQuery.isError && <DashboardAlert className="mb-3" message={t('common.refreshFailed')} onRetry={vehicleQuery.refetch} />}
+        {!vehicle ? (
           <div className="flex flex-col gap-3">
             <Skeleton className="h-9 w-64" />
             <Skeleton className="h-72 w-full" />

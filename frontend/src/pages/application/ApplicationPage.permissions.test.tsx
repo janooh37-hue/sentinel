@@ -352,7 +352,9 @@ describe('ApplicationPage service permissions', () => {
   })
 
   it.each([
-    [['books.create'], '/services/general_book', true],
+    [['books.create', 'books.author'], '/services/general_book', true],
+    // An administrator denied books.author, so the server does not list it.
+    [['books.create'], '/services/general_book', false],
     [[], '/services/general_book', false],
     [['books.edit'], '/services/general_book', false],
     [['books.edit'], '/services/general_book?revise=5', true],

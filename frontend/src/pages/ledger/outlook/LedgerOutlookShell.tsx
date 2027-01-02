@@ -35,6 +35,7 @@ import { useCapabilities } from '@/lib/useCapabilities'
 import { canSendEmail } from '@/lib/paperAccess'
 import { Button } from '@/components/ui/button'
 import { PageError } from '@/pages/PageError'
+import { nothingToShow } from '@/lib/keptRead'
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
 import { useLedgerTabs } from '../useLedgerTabs'
 import { OutlookComposePage, type OutlookComposePrefill } from '../OutlookComposePage'
@@ -573,7 +574,7 @@ export function LedgerOutlookShell({ onNavigate }: LedgerOutlookShellProps = {})
     )
   }
 
-  if (requestedEntryQuery.isError) {
+  if (nothingToShow(requestedEntryQuery)) {
     return (
       <div className="flex min-h-0 flex-1 flex-col bg-background">
         {switcher && <div className="w-full max-w-[268px] p-4 pb-0">{switcher}</div>}

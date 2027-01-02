@@ -7,6 +7,7 @@ import { toast } from '@/lib/toast'
 import { api, ApiError, apiErrorMessage } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { PageError } from '@/pages/PageError'
+import { nothingToShow } from '@/lib/keptRead'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { RECORDS_CAP } from '@/lib/paperAccess'
 import { useCapabilities } from '@/lib/useCapabilities'
@@ -64,7 +65,7 @@ export function WordTemplateSessionPage(): React.JSX.Element {
   } else if (lastPutAt && !saveHistory.times.includes(lastPutAt)) {
     setSaveHistory({ ...saveHistory, times: [...saveHistory.times, lastPutAt] })
   }
-  if (sessionQuery.error && !session) return <PageError error={sessionQuery.error} retry={sessionQuery.refetch} />
+  if (nothingToShow(sessionQuery)) return <PageError error={sessionQuery.error} retry={sessionQuery.refetch} />
   if (sessionQuery.error) return (
     <div className="space-y-3 p-3 sm:p-6">
       <p role="alert" className="text-destructive-text">{apiErrorMessage(sessionQuery.error)}</p>

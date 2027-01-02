@@ -50,6 +50,14 @@ it('lets the user return to records when a bookmarked template session has expir
   await userEvent.click(pages.find((link) => link.getAttribute('href') === '/books')!)
   expect(await screen.findByText('books')).toBeVisible()
 })
+it('replaces a session that another tab finished with the unavailable page', async () => {
+  const qc = setup()
+  expect(await screen.findByRole('heading', { name: 'قالب' })).toBeVisible()
+  vi.spyOn(api, 'getTemplateSession').mockRejectedValue(new ApiError(404, 'TEMPLATE_SESSION_NOT_FOUND', 'finished'))
+  await qc.invalidateQueries({ queryKey: ['word-template-session', 9] })
+  expect(await screen.findByRole('heading', { level: 1, name: ar.notFound.title })).toBeVisible()
+  expect(screen.getByRole('navigation', { name: ar.helpPage.pages })).toBeVisible()
+})
 it('discards only after confirming the template-specific warning', async () => {
   const user = userEvent.setup()
   vi.spyOn(api, 'discardTemplateSession').mockResolvedValue(undefined)

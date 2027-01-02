@@ -240,10 +240,10 @@ function GenericDashboardPage({ onNavigate }: DashboardPageProps): React.JSX.Ele
     ]),
   ) as Record<QuickActionId, string>
   const allowedQuickActions = activeLayout.quick_actions.filter((item) =>
-    isQuickActionAllowed(item.id, has) && canStartService(item.id, has, user),
+    isQuickActionAllowed(item.id, has) && canStartService(item.id, has),
   )
   const allowedQuickActionDefaults = DEFAULT_LAYOUT.quick_actions.filter((item) =>
-    isQuickActionAllowed(item.id, has) && canStartService(item.id, has, user),
+    isQuickActionAllowed(item.id, has) && canStartService(item.id, has),
   )
   const coverageOperationalDate = workforce.operationalDate ?? ''
   const welcomeName = !isMobile && identity?.linked && ((isAr && identity.name_ar) || identity.name_en)

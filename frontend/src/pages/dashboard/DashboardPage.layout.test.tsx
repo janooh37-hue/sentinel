@@ -42,7 +42,7 @@ vi.mock('@/lib/api', async (importOriginal) => {
     },
   }
 })
-vi.mock('@/lib/authContext', async (load) => ({ ...(await load<object>()), useAuth: () => ({ status: state.user ? 'authed' : 'anonymous', user: state.user }) }))
+vi.mock('@/lib/authContext', () => ({ useAuth: () => ({ status: state.user ? 'authed' : 'anonymous', user: state.user }) }))
 vi.mock('@/lib/useCapabilities', () => ({ useCapabilities: () => ({ has: (cap: string) => !state.denied.has(cap), isLoading: false }) }))
 vi.mock('@/lib/useIdentity', () => ({ useIdentity: () => ({ identity: null }) }))
 vi.mock('@/lib/useIsMobile', () => ({ useIsMobile: () => false }))

@@ -398,7 +398,7 @@ def generate_document(
     word_only = AppError(
         "REPORT_WORD_ONLY", "Your account writes Reports only in Word.", http_status=403
     )
-    own_papers_only = not is_scoped_role(user) and book_service.signs_only_own_reports(db, user)
+    own_papers_only = book_service.edits_only_own_papers(db, user)
     if (
         own_papers_only
         and document_service.effective_document_service(payload.template_id) == "Report"

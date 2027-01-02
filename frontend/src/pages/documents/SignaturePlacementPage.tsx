@@ -40,6 +40,8 @@ import {
 } from '@/lib/api'
 import { NotFoundPage } from '@/pages/NotFoundPage'
 import { PageError } from '@/pages/PageError'
+import { nothingToShow } from '@/lib/keptRead'
+import { DashboardAlert } from '@/components/dashboard/DashboardAlert'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
@@ -269,7 +271,7 @@ export function SignaturePlacementPage(): React.JSX.Element {
   })
 
   if (!Number.isFinite(documentId)) return <NotFoundPage />
-  if (editorQuery.isError) return <PageError error={editorQuery.error} retry={editorQuery.refetch} />
+  if (nothingToShow(editorQuery)) return <PageError error={editorQuery.error} retry={editorQuery.refetch} />
 
   const body = editorQuery.isPending ? (
     <div className="flex h-full min-h-[320px] items-center justify-center">
@@ -385,6 +387,7 @@ export function SignaturePlacementPage(): React.JSX.Element {
       title={t('signaturePlacement.title')}
       body={
         <>
+          {editorQuery.isError && <DashboardAlert className="mb-3 shrink-0" message={t('common.refreshFailed')} onRetry={editorQuery.refetch} />}
           {body}
           <ConfirmDialog
             open={leaveConfirmOpen}

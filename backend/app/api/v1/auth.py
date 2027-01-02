@@ -72,6 +72,7 @@ from app.schemas.auth import (
 from app.services import (
     auth_service,
     book_send_service,
+    book_service,
     capability_catalog_service,
     employee_place_service,
     perm_service,
@@ -278,8 +279,14 @@ def my_capabilities(
     user: Annotated[User, Depends(get_current_user)],
     db: Annotated[Session, Depends(get_db)],
 ) -> list[str]:
-    """The signed-in user's own effective capabilities — drives the UI gates."""
-    return sorted(perm_service.effective_caps(db, user))
+    """The signed-in user's own effective capabilities — drives the UI gates.
+
+    ``books.author`` is included when ``books.create`` brings it
+    (``book_service.may_author``), so the UI need not know who was denied it."""
+    caps = perm_service.effective_caps(db, user)
+    if "books.create" in caps and book_service.may_author(db, user):
+        caps.add("books.author")
+    return sorted(caps)
 
 
 # ─── Admin user management ──────────────────────────────────────────────────────

@@ -1,10 +1,8 @@
-import { useContext } from 'react'
 import { Link } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { WidgetFrame } from '@/components/dashboard/WidgetFrame'
 import { ServiceArtwork } from '@/components/ui/service-artwork'
 import { isQuickActionAllowed, type QuickActionId } from '@/lib/dashboardLayout'
-import { AuthContext } from '@/lib/authContext'
 import { canStartService } from '@/lib/paperAccess'
 import { QUICK_ACTION_META } from '@/lib/quickActions'
 import { cn } from '@/lib/utils'
@@ -13,12 +11,11 @@ import type { WidgetProps } from './types'
 
 export function QuickActionsWidget({ tier }: WidgetProps): React.JSX.Element {
   const { t } = useTranslation()
-  const user = useContext(AuthContext)?.user
   const { layout, has, box, editing } = useDashboardRuntime()
   const columns = box.cols === 2 ? 2 : Math.min(box.w * 2, 8)
   const count = tier === 'glance' ? 2 : columns * Math.max(box.h, 1)
   const actions = layout.quick_actions
-    .filter((action) => action.visible && isQuickActionAllowed(action.id, has) && canStartService(action.id, has, user))
+    .filter((action) => action.visible && isQuickActionAllowed(action.id, has) && canStartService(action.id, has))
     .sort((a, b) => a.order - b.order)
     .slice(0, count)
   return (

@@ -415,7 +415,7 @@ function BookRecordPageBody(): React.JSX.Element {
       .findAll({ queryKey: ['books', 'detail', bookId, ...(gone ? [effectiveVersionId ?? null] : [])] })
       .forEach((query) => query.setState({ data: undefined }))
   }, [qc, error, bookId, effectiveVersionId])
-  const canDerive = !isScopedRole && book?.access_scope === 'full' && canStartWordPaper(has, user) && canOpenPapers(has)
+  const canDerive = !isScopedRole && book?.access_scope === 'full' && canStartWordPaper(has) && canOpenPapers(has)
   const canEdit = has('books.edit') && !!book?.can_write
   const canSubmitBook = has('books.submit') && !!book?.can_write
   // Filing a physically-signed scan back requires books.edit + documents.scan.

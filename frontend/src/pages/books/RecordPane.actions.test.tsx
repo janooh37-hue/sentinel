@@ -272,6 +272,7 @@ describe('RecordPane footer', () => {
   it('hides Link in More without books.edit even when the record allows writes', async () => {
     gates.caps.clear()
     gates.caps.add('books.create')
+    gates.caps.add('books.author')
     gates.caps.add('books.view')
     gates.caps.add('books.service.General Book')
     gates.caps.add('books.category.15/1')

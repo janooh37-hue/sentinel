@@ -37,30 +37,22 @@ export function editsOnlyOwnPapers(
   has: (capability: string) => boolean,
   user: { role?: string } | null | undefined,
 ): boolean {
-  return !has('books.edit') && (has('books.author') || user?.role === 'correspondent')
+  return !has('books.edit') && (has('books.author') || has('books.create') || user?.role === 'correspondent')
 }
 
 /** Both are written in Word: starting one reserves a number, then opens its Word page. */
 const WORD_SERVICES: readonly string[] = ['General Book', 'Report']
 
-/** Start a paper in Word and finish it: `books.create` covers the papers they create. Only a
- *  correspondent can lose that, by losing the `books.author` their role starts with.
- *  Scoped roles write their Reports under their own rules. */
-export function canStartWordPaper(
-  has: (capability: string) => boolean,
-  user: { role?: string } | null | undefined,
-): boolean {
-  return has('books.create') && (has('books.edit') || has('books.author') || user?.role !== 'correspondent')
+/** Start a paper in Word and finish it. The server lists `books.author` for whoever holds
+ *  `books.create`, unless an administrator denied it. Scoped roles have their own rules. */
+export function canStartWordPaper(has: (capability: string) => boolean): boolean {
+  return has('books.create') && (has('books.edit') || has('books.author'))
 }
 
 /** Whether to offer this service to someone without a scoped role. The General Book form
  *  is also where Word templates are managed. */
-export function canStartService(
-  service: string,
-  has: (capability: string) => boolean,
-  user: { role?: string } | null | undefined,
-): boolean {
-  return !WORD_SERVICES.includes(service) || canStartWordPaper(has, user) ||
+export function canStartService(service: string, has: (capability: string) => boolean): boolean {
+  return !WORD_SERVICES.includes(service) || canStartWordPaper(has) ||
     (service === 'General Book' && has('books.templates'))
 }
 

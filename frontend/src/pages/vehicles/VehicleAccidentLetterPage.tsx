@@ -37,9 +37,9 @@ import { RefreshButton } from '@/components/refresh/RefreshButton'
 import { RequireCapability } from '@/components/shell/RequireCapability'
 import { Button } from '@/components/ui/button'
 import { buttonVariants } from '@/components/ui/button-variants'
-import { EmptyState } from '@/components/ui/empty-state'
 import { NotFoundPage } from '@/pages/NotFoundPage'
 import { PageError } from '@/pages/PageError'
+import { nothingToShow } from '@/lib/keptRead'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Textarea } from '@/components/ui/textarea'
@@ -141,8 +141,7 @@ function AccidentLetter(): React.JSX.Element {
     },
   })
 
-  const failed = [accidentsQuery, vehicleQuery, sitesQuery].filter((query) => query.isError)
-  const retry = () => Promise.all(failed.map((query) => query.refetch()))
+  const failed = [accidentsQuery, vehicleQuery, sitesQuery].filter(nothingToShow)
   // The list came back and does not contain this id: the report is gone (or
   // the link was hand-written).
   const notFound = reportId == null || (accidentsQuery.isSuccess && accident == null)
@@ -171,7 +170,9 @@ function AccidentLetter(): React.JSX.Element {
     invalid && bad ? { 'aria-invalid': true, 'aria-describedby': errorId } : {}
 
   if (notFound) return <NotFoundPage />
-  if (failed.length > 0 && !ready) return <PageError error={failed[0].error} retry={retry} />
+  if (failed.length > 0) {
+    return <PageError error={failed[0].error} retry={() => Promise.all(failed.map((query) => query.refetch()))} />
+  }
 
   return (
     <div className="flex flex-1 flex-col overflow-hidden bg-background">
@@ -197,14 +198,7 @@ function AccidentLetter(): React.JSX.Element {
         />
 
         <div className={cn(SERVICE_WRAP, 'pb-16 pt-6')}>
-          {failed.length > 0 ? (
-            <EmptyState
-              icon={FileText}
-              message={t('common.loadError')}
-              actionLabel={t('common.retry')}
-              onAction={() => void retry()}
-            />
-          ) : !ready ? (
+          {!ready ? (
             <div className="flex flex-col gap-3">
               <Skeleton className="h-9 w-64" />
               <Skeleton className="h-[32rem] w-full" />

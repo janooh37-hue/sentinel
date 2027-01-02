@@ -1448,22 +1448,19 @@ def require_unchanged(db: Session, book: Book, started_from: tuple[object, ...])
 
 
 def edits_only_own_papers(db: Session, user: User) -> bool:
-    """``books.author`` without ``books.edit``. Denying ``books.author`` to a role that
-    starts with it takes editing away, never the rules that come with it."""
+    """``books.author`` or ``books.create`` without ``books.edit``. Denying
+    ``books.author`` takes editing away, never the rules that come with it."""
     return not perm_service.has_capability(db, user, "books.edit") and (
         perm_service.has_capability(db, user, "books.author")
+        or perm_service.has_capability(db, user, "books.create")
         or "books.author" in default_caps_for_role(user.role)
     )
 
 
 def signs_only_own_reports(db: Session, user: User) -> bool:
     """The user's Reports always carry their own name and signature: every scoped
-    role, and anyone who writes only their own papers."""
-    return (
-        is_scoped_role(user)
-        or edits_only_own_papers(db, user)
-        or (not perm_service.has_capability(db, user, "books.edit") and may_author(db, user))
-    )
+    role, and anyone who edits only their own papers."""
+    return is_scoped_role(user) or edits_only_own_papers(db, user)
 
 
 def require_included_papers_access(db: Session, user: User) -> None:
