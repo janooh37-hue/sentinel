@@ -1,5 +1,5 @@
 // GSSG Manager service worker.
-const OFFLINE_CACHE = 'gssg-offline-v1'
+const OFFLINE_CACHE = 'gssg-offline-v2'
 
 self.addEventListener('install', (event) => {
   event.waitUntil((async () => {
@@ -38,13 +38,17 @@ self.addEventListener('fetch', (event) => {
       url.pathname === '/api' || url.pathname.startsWith('/api/')) return
   if (event.request.mode === 'navigate') {
     event.respondWith((async () => {
+      // A 5xx here means the server or its tunnel is down: every page is the same app file.
+      let response, failure
       try {
-        return await fetch(event.request)
+        response = await fetch(event.request)
+        if (response.status < 500) return response
       } catch (error) {
-        const fallback = await caches.match('/offline.html')
-        if (fallback) return fallback
-        throw error
+        failure = error
       }
+      const fallback = await caches.match('/offline.html')
+      if (fallback || response) return fallback || response
+      throw failure
     })())
     return
   }

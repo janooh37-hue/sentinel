@@ -14,6 +14,7 @@ import { NavDrawer } from '@/components/shell/NavDrawer'
 import { RequireAnyCapability, RequireCapability } from '@/components/shell/RequireCapability'
 import { TopNav } from '@/components/shell/TopNav'
 import { ErrorBoundary } from '@/components/ui/error-boundary'
+import { NotFoundPage } from '@/pages/NotFoundPage'
 import { ShortcutsHelpDialog } from '@/components/ui/shortcuts-help'
 import { EmployeeLookupPage } from '@/pages/employees/EmployeeLookupPage'
 import { LoginPage } from '@/pages/auth/LoginPage'
@@ -37,7 +38,7 @@ import { useIsMobile } from '@/lib/useIsMobile'
 import { ATTENDANCE_ROSTER_CAPS } from '@/lib/workforceAttendance'
 import { DEFAULT_IDLE_LOCK_SECONDS, useLockState } from '@/lib/useLockState'
 import { type Page, PAGE_PATHS, buildPagePath } from '@/lib/pageNav'
-import { BOOKS_LEDGER_CAP, canStartWordPaper, EMAIL_CAP, RECORDS_CAP } from '@/lib/paperAccess'
+import { BOOKS_LEDGER_CAP, EMAIL_CAP, RECORDS_CAP } from '@/lib/paperAccess'
 import { serviceHref } from '@/lib/quickActions'
 import { scopedRoleOf, scopedRouteAllowed } from '@/lib/scopedRole'
 import { canOpenServiceCatalog, canUseDocumentServices } from '@/lib/servicePermissions'
@@ -182,7 +183,6 @@ const SendToGroupPage = lazy(loadSendToGroupPage)
 const ScanBackPage = lazy(loadScanBackPage)
 const SignaturePlacementPage = lazy(loadSignaturePlacementPage)
 const MyFeedbackPage = lazy(() => import('@/pages/feedback/MyFeedbackPage').then((m) => ({ default: m.MyFeedbackPage })))
-const NotFoundPage = lazy(() => import('@/pages/NotFoundPage').then((m) => ({ default: m.NotFoundPage })))
 const FeedbackFaqPage = lazy(() => import('@/pages/feedback/FeedbackFaqPage').then((m) => ({ default: m.FeedbackFaqPage })))
 const MyFeedbackDetailPage = lazy(() => import('@/pages/feedback/MyFeedbackDetailPage').then((m) => ({ default: m.MyFeedbackDetailPage })))
 
@@ -271,14 +271,8 @@ function DutyLocationsRoute(): React.JSX.Element {
 
 function ServicesRoute({ scoped }: { scoped: boolean }): React.JSX.Element {
   const { slug } = useParams<{ slug?: string }>()
-  const { search } = useLocation()
   const { has, isLoading } = useCapabilities()
   if (isLoading) return <PageSuspenseFallback />
-  // A new General Book or Report reserves a number, then continues in Word: stop here
-  // whoever could not finish it. Correcting an existing paper uses the same form.
-  const startsWordPaper = !scoped && (slug === 'general_book' || slug === 'report') &&
-    !new URLSearchParams(search).has('revise')
-  if (startsWordPaper && canUseDocumentServices(has) && !canStartWordPaper(has)) return <NotFoundPage />
   // Scoped roles keep document-only catalog access; standalone Friday and
   // cover grants are not part of their fixed route ceiling.
   const allowed = canUseDocumentServices(has) || (!scoped && !slug && canOpenServiceCatalog(has))
@@ -438,6 +432,8 @@ function Shell(): React.JSX.Element {
                 (reduced-motion guarded in index.css). /services/* shares one key
                 so the catalog stays mounted under its forms. */}
             <main id="main-content" tabIndex={-1} key={normalizedPath.startsWith('/services/') ? '/services' : location.pathname} className="anim-fade-up flex flex-1 overflow-hidden pb-[var(--mobile-dock-clearance)]">
+            {/* Inside the shell, so a page that fails leaves the menu working. */}
+            <ErrorBoundary inShell resetKey={location.pathname}>
             {waitingForScopedCapabilities ? <PageSuspenseFallback /> : !routeAllowed ? (
               <Navigate to="/" replace />
             ) : (
@@ -563,7 +559,7 @@ function Shell(): React.JSX.Element {
               />
               <Route
                 path="/books/:id/word"
-                element={<RequireAnyCapability caps={['books.edit', 'books.author']}><WordSessionPage /></RequireAnyCapability>}
+                element={<RequireAnyCapability caps={['books.edit', 'books.author', 'books.create']}><WordSessionPage /></RequireAnyCapability>}
               />
               {/* Pending approval/reviewer assignment is row authority even
                   without global book caps; the API owns that decision. */}
@@ -934,6 +930,7 @@ function Shell(): React.JSX.Element {
               <Route path="*" element={<NotFoundPage />} />
               </Routes>
             )}
+            </ErrorBoundary>
             </main>
           </Suspense>
         </div>

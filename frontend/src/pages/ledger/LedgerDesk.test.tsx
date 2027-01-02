@@ -404,7 +404,8 @@ describe('Books Ledger desk', () => {
 describe('New book from the desk', () => {
   const NEW_BOOK_CAPS = ['books.ledger', 'documents.generate', 'books.service.General Book', 'books.create', 'books.edit']
 
-  it.each(NEW_BOOK_CAPS)('is not offered without %s', async (missing) => {
+  // Creating a paper is enough to finish it, so books.edit is not needed.
+  it.each(NEW_BOOK_CAPS.filter((capability) => capability !== 'books.edit'))('is not offered without %s', async (missing) => {
     session.caps = NEW_BOOK_CAPS.filter((capability) => capability !== missing)
     mount()
     await screen.findByRole('searchbox')

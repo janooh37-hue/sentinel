@@ -77,6 +77,7 @@ import { TemplateForm } from '@/components/application/TemplateForm'
 import { AttachmentsBlock } from '@/components/application/AttachmentsBlock'
 import { ServiceNotificationTab } from '@/components/templates/ServiceNotificationTab'
 import { ServiceDraftTab } from '@/components/templates/ServiceDraftTab'
+import { NotFoundPage } from '@/pages/NotFoundPage'
 import { TEMPLATES_CAP, useMessageTemplates } from '@/lib/messageTemplates'
 import { draftKeysForService, useDraftVariants } from '@/lib/draftTemplates'
 import {
@@ -105,7 +106,7 @@ import { prefetchRouteForPath } from '@/lib/prefetchRoute'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { OwnReportSigner } from '@/components/application/OwnReportSigner'
 import { canViewFridayDuty, fridayDutyHref } from '@/lib/fridayDutyAccess'
-import { RECORDS_CAP, canOpenPapers, canSendEmail, canStartService, canWriteCategory, editsOnlyOwnPapers } from '@/lib/paperAccess'
+import { RECORDS_CAP, canOpenPapers, canSendEmail, canStartService, canWriteCategory } from '@/lib/paperAccess'
 import { canUseDocumentServices } from '@/lib/servicePermissions'
 import { useIsMobile } from '@/lib/useIsMobile'
 
@@ -453,11 +454,9 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
     () =>
       allTemplates.filter(
         (template) =>
-          !template.feature_minted && isQuickActionAllowed(template.id, has) &&
-          // Correcting a paper opens the same form without starting a new one.
-          (scoped || reviseBookId !== null || canStartService(template.id, has)),
+          !template.feature_minted && isQuickActionAllowed(template.id, has),
       ),
-    [allTemplates, has, reviseBookId, scoped],
+    [allTemplates, has],
   )
 
   const selectedTemplate = slug && !capabilitiesLoading ? resolveTemplateIdFromSlug(slug, templates) : null
@@ -530,7 +529,7 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
     schema.needs_manager = false
   }
   // Their Report carries their own name and signature: nothing to pick or switch off.
-  const ownSigner = selectedTemplate === 'Report' && editsOnlyOwnPapers(has, operator) ? operator ?? null : null
+  const ownSigner = selectedTemplate === 'Report' && !scoped && !has('books.edit') ? operator ?? null : null
   if (schema && ownSigner) {
     schema.fields = schema.fields.filter((field) => field.id !== 'signer_id' && field.id !== 'sign')
   }
@@ -1502,14 +1501,15 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
 
   const redirectToArabicPaper = paperChoice && selectedTemplate === paperChoice.en && preferArabicPaper && searchParams.get('paper') !== 'en'
     ? paperChoice.ar : null
-  const redirectToGallery = !!slug && !capabilitiesLoading && templatesQuery.isSuccess && !selectedTemplate
+  // An unknown service, one they may not use, and a paper they could not finish. Correcting
+  // a paper, which never owns the draft, opens the same form without starting a new one.
+  const unavailable = !!slug && !capabilitiesLoading && templatesQuery.isSuccess &&
+    (!selectedTemplate || (!scoped && mayDraft && !canStartService(selectedTemplate, has, operator)))
   useEffect(() => {
-    if (redirectToGallery) {
-      navigate('/services', { replace: true })
-    } else if (redirectToArabicPaper) {
+    if (redirectToArabicPaper) {
       navigate({ pathname: serviceHref(redirectToArabicPaper), search: location.search }, { replace: true })
     }
-  }, [redirectToGallery, redirectToArabicPaper, location.search, navigate])
+  }, [redirectToArabicPaper, location.search, navigate])
 
   const openService = useCallback(
     (id: string) => {
@@ -1557,11 +1557,12 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
   const galleryTemplates = useMemo(
     () => selectedTemplate ? [] : templates.filter(
         (tpl) =>
+          (scoped || canStartService(tpl.id, has, operator)) &&
           !PAPER_LANGUAGES.some(
             (p) => p.ar === tpl.id && templates.some((other) => other.id === p.en),
           ),
       ),
-    [templates, selectedTemplate],
+    [templates, selectedTemplate, scoped, has, operator],
   )
 
   // Every tile the user can open, by id. Synthetic tiles (record shortcuts and the
@@ -1689,9 +1690,10 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
     : activeGroup?.tiles
   const renderTile = (tile: GalleryTile) => <ServiceCell key={tile.id} {...tile} />
 
-  // Do not expose a transient directory or the wrong language form while the
-  // router replaces a denied or language-neutral destination.
-  if (redirectToGallery || redirectToArabicPaper) {
+  if (unavailable) return <NotFoundPage />
+  // Do not expose the wrong language form while the router replaces a
+  // language-neutral destination.
+  if (redirectToArabicPaper) {
     return <p role="status" className="p-6 text-sm text-muted-foreground">{t('common.loading')}</p>
   }
 

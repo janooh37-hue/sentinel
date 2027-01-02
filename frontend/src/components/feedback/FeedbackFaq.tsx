@@ -14,7 +14,7 @@ import { useCapabilities } from '@/lib/useCapabilities'
 
 import { faqWords, normalizeFaq, suggestAnswers, type Topic } from './faqAssistant'
 
-const topics: readonly Topic[] = ['records', 'send', 'lock', 'alerts', 'images', 'reply', 'reopen', 'unavailable', 'work']
+const topics: readonly Topic[] = ['records', 'send', 'lock', 'alerts', 'images', 'reply', 'reopen', 'page', 'work', 'load', 'unsaved']
 const NO_TOPICS: readonly Topic[] = []
 
 interface Article {

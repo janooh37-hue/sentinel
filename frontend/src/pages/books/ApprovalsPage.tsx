@@ -27,6 +27,7 @@ import { ChevronLeft, ChevronRight, FileText, Inbox, PenLine } from 'lucide-reac
 import { RefreshButton } from '@/components/refresh/RefreshButton'
 import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
+import { PageError } from '@/pages/PageError'
 import { SkeletonRow } from '@/components/ui/skeleton'
 import { api } from '@/lib/api'
 import type { ApprovalLogItem } from '@/lib/api'
@@ -349,18 +350,7 @@ export function ApprovalsPage(): React.JSX.Element {
   }
 
   if (summaryQuery.isError || !summary) {
-    return (
-      <div className="flex h-full w-full flex-col overflow-y-auto px-3 pb-6 pt-3 sm:px-6 sm:pt-5">
-        <div className="rounded-2xl border border-hairline bg-surface py-12">
-          <EmptyState
-            icon={Inbox}
-            message={t('books.approvals.loadError')}
-            actionLabel={t('common.retry')}
-            onAction={() => void summaryQuery.refetch()}
-          />
-        </div>
-      </div>
-    )
+    return <PageError error={summaryQuery.error} retry={summaryQuery.refetch} />
   }
 
   if (!context) {

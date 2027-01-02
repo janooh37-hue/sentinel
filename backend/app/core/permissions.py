@@ -375,8 +375,9 @@ CAPABILITIES: Final[tuple[Capability, ...]] = (
         "books",
         "Create records",
         "إنشاء سجلات",
-        "Start new records from forms or templates.",
-        "بدء سجلات جديدة من النماذج أو القوالب.",
+        "Start new records from forms or templates, and finish the General Books and "
+        "Reports the person started.",
+        "بدء سجلات جديدة من النماذج أو القوالب، وإكمال الكتب العامة والتقارير التي بدأها الشخص.",
     ),
     Capability(
         "books.edit",

@@ -537,10 +537,7 @@
   },
   "notFound": {
     "title": "This page isn't available",
-    "body": "The link may be old or mistyped, or the record was removed. Open one of your pages below, or search for an answer.",
-    "home": "Go to Dashboard",
-    "help": "Open the help page",
-    "pages": "Your pages"
+    "body": "The link may be old or mistyped, or the record was removed. Open one of your pages below, or search for an answer."
   },
   "editor": {
     "loadFailed": "Rich text editor could not load — using a plain text box.",
@@ -7275,12 +7272,10 @@
       "localSaveFailed": "Sentinel couldn't save the draft. Nothing was uploaded to Outlook. Try again."
     },
     "boundary": {
-      "bodyLead": "This screen lost its connection.",
-      "bodyReassure": "Nothing you did is lost",
-      "bodyTail": "— reload to reconnect and pick up where you left off.",
+      "title": "This page stopped working",
+      "body": "Reload to open it again. If it keeps happening, report it and the admin will look into it. You can also open another page below.",
       "copyDiagnostic": "Copy diagnostic",
-      "reload": "Reload",
-      "hint": "If it keeps happening, send the diagnostic to the admin office."
+      "reload": "Reload"
     }
   },
   "compose": {
@@ -12156,13 +12151,21 @@
         "q": "What if my problem isn’t solved?",
         "a": "Open the conversation in “My feedback”. If “This doesn't solve my problem” is available, select it, explain what still goes wrong and choose “Reopen”."
       },
-      "unavailable": {
+      "page": {
         "q": "Why isn’t a page available?",
         "a": "The link may be old or mistyped, the record may have been removed, or the page belongs to another area of work. Check the link with the person who sent it, or start from your menu."
       },
       "work": {
         "q": "How do I get another page for my work?",
         "a": "Tell your manager which page you need and why. An administrator can add it to your menu."
+      },
+      "load": {
+        "q": "Why won’t a page load?",
+        "a": "Pages need a connection to the office system. Check that your internet works, wait a minute and try again. If only one page fails, report it from “Help & feedback” in the account menu."
+      },
+      "unsaved": {
+        "q": "Will I lose what I was writing?",
+        "a": "Anything you already saved is safe. Some forms also keep a draft on this device, so open the same form again and check. Anything else needs to be entered again."
       }
     },
     "form": {
@@ -12257,7 +12260,6 @@
     "openPerson": "Open person",
     "openRecord": "Open record",
     "empty": "Nothing is waiting here.",
-    "loadError": "Couldn’t load your work.",
     "sourceFailed": "{{source}} could not load.",
     "sources": {
       "sign": "Papers to sign",
@@ -12485,5 +12487,14 @@
       "PORTAL_MATCH": "The number does not match. Ask the employee to read the 4 digits again.",
       "EMPLOYEE_NOT_FOUND": "This employee was not found."
     }
+  },
+  "helpPage": {
+    "home": "Go to Dashboard",
+    "help": "Open the help page",
+    "pages": "Your pages"
+  },
+  "pageError": {
+    "title": "This page couldn't load",
+    "body": "The connection may have dropped, or the system may be busy. Try again in a moment, open one of your pages below, or search for an answer."
   }
 }

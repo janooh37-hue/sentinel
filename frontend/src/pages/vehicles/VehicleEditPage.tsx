@@ -25,6 +25,8 @@ import { EmptyState } from '@/components/ui/empty-state'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ApiError, api } from '@/lib/api'
+import { NotFoundPage } from '@/pages/NotFoundPage'
+import { PageError } from '@/pages/PageError'
 import type {
   VehicleFileRead,
   VehicleListItem,
@@ -177,34 +179,16 @@ function VehicleEditEditor({ vehicleId }: { vehicleId: number }): React.JSX.Elem
   const vehicle = vehicleQuery.data
   const sites = sitesQuery.data
 
-  if (notFound) {
-    return (
-      <div className="flex flex-1 flex-col items-center justify-center gap-3 bg-background p-6">
-        <EmptyState message={t('vehicles.vehicleNotFound')} description={t('vehicles.vehicleNotFoundDesc')} />
-        <Link to="/vehicles/edit" className="text-sm font-medium text-primary hover:underline">
-          {t('vehicles.selectVehicleToEdit')}
-        </Link>
-      </div>
-    )
-  }
+  if (notFound) return <NotFoundPage />
   // A transient site refresh must not unmount an editor with unsaved work.
   const sitesDenied = sitesQuery.error instanceof ApiError &&
     (sitesQuery.error.status === 401 || sitesQuery.error.status === 403)
   if (vehicleQuery.isError || (sitesQuery.isError && (!sites || sitesDenied))) {
     return (
-      <div className="flex flex-1 flex-col items-center justify-center gap-3 bg-background p-6">
-        <EmptyState
-          message={vehicleQuery.isError ? t('common.loadError') : t('vehicles.import.sitesLoadError')}
-          actionLabel={t('vehicles.retry')}
-          onAction={() => {
-            if (vehicleQuery.isError) void vehicleQuery.refetch()
-            if (sitesQuery.isError) void sitesQuery.refetch()
-          }}
-        />
-        <Link to="/vehicles/edit" className="inline-flex min-h-11 items-center text-sm font-medium text-primary hover:underline">
-          {t('vehicles.selectVehicleToEdit')}
-        </Link>
-      </div>
+      <PageError
+        error={vehicleQuery.error ?? sitesQuery.error}
+        retry={() => Promise.all([vehicleQuery, sitesQuery].map((query) => query.isError && query.refetch()))}
+      />
     )
   }
   if (!vehicle || !sites) {

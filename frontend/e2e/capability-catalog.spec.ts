@@ -122,6 +122,8 @@ for (const { name, locale, viewport } of [
       // An ordinary operator may not start a General Book, so the form never opens.
       await page.goto('/services/general_book')
       await expectUnavailable(page, locale)
+      await page.goto('/services/no-such-form')
+      await expectUnavailable(page, locale)
 
       await page.getByRole('navigation', { name: COPY[locale].pages })
         .getByRole('link', { name: COPY[locale].records, exact: true }).click()

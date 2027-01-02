@@ -40,6 +40,7 @@ vi.mock('@/components/ui/rich-editor', () => ({
 }))
 const { isMobile } = vi.hoisted(() => ({ isMobile: { value: false } }))
 const access = vi.hoisted(() => ({ send: true, view: true, people: 0 }))
+vi.mock('@/lib/authContext', async (load) => ({ ...(await load<object>()), useAuth: () => ({ status: 'authed', user: null }) }))
 vi.mock('@/lib/useCapabilities', () => ({
   useCapabilities: () => ({
     has: (cap: string) => (cap === 'ledger.view' && access.view) || (cap === 'ledger.send' && access.send),
@@ -244,7 +245,7 @@ describe('LedgerOutlookShell activity deep links', () => {
       .mockResolvedValueOnce(entry(42) as unknown as LedgerEntryRead)
     renderShell('/ledger/email?mail=42&keep=1')
     const retry = await screen.findByRole('button', { name: 'common.retry' })
-    expect(screen.getByRole('alert')).toHaveTextContent('common.loadError')
+    expect(screen.getByRole('alert')).toHaveTextContent('pageError.title')
     expect(screen.getByTestId('location')).toHaveTextContent('?mail=42&keep=1')
     await userEvent.click(retry)
     await waitFor(() => expect(screen.getByTestId('reading-pane')).toHaveTextContent('42'))

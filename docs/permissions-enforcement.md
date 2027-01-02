@@ -708,8 +708,10 @@ for a role listed in it. A correspondent creates the General Book and the Report
 in `12/1`, `13/1` and `15/1`. It is a starting point: an administrator can grant one person more.
 
 **Own papers.** `books.author` is `books.edit` for papers the person created, and only for
-writing them: Word sessions and saves, revising, publishing a reviewed working copy, and the
-approver and reviewer pickers. The rule is `book_service.may_author`; `deps.require_paper_author`
+writing them. `books.create` without `books.edit` gives the same for writing, so nobody reserves
+a number for a paper they cannot finish; denying `books.author` still wins, and then creating in
+Word is refused before a number is reserved. Writing means Word sessions and saves, revising,
+publishing a reviewed working copy, and the approver and reviewer pickers. The rule is `book_service.may_author`; `deps.require_paper_author`
 opens a route and `require_author_access` decides the paper. `BookRead.can_author` carries the
 answer to the frontend (`canAuthorBook`). Attachments, the signed copy, scan-back and shared
 addressees stay on `books.edit`, which could otherwise approve the author's own paper with
@@ -718,7 +720,7 @@ them as well (`require_included_papers_access`), since a change there alters a s
 without a new approval. They attach files when creating a paper, or when revising a General
 Book in the app editor.
 
-**Own name.** A Report by someone with `books.author` and without `books.edit`
+**Own name.** A Report by someone who writes only their own papers
 (`book_service.signs_only_own_reports`, with every scoped role) is signed by their linked
 employee, with a saved signature, checked at creation and again at Finish
 (`word_book_service.require_own_signature`). Rendering a Report through

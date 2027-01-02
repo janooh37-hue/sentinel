@@ -38,6 +38,8 @@ import { RequireCapability } from '@/components/shell/RequireCapability'
 import { Button } from '@/components/ui/button'
 import { buttonVariants } from '@/components/ui/button-variants'
 import { EmptyState } from '@/components/ui/empty-state'
+import { NotFoundPage } from '@/pages/NotFoundPage'
+import { PageError } from '@/pages/PageError'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Textarea } from '@/components/ui/textarea'
@@ -139,7 +141,8 @@ function AccidentLetter(): React.JSX.Element {
     },
   })
 
-  const failed = accidentsQuery.isError || vehicleQuery.isError || sitesQuery.isError
+  const failed = [accidentsQuery, vehicleQuery, sitesQuery].filter((query) => query.isError)
+  const retry = () => Promise.all(failed.map((query) => query.refetch()))
   // The list came back and does not contain this id: the report is gone (or
   // the link was hand-written).
   const notFound = reportId == null || (accidentsQuery.isSuccess && accident == null)
@@ -167,6 +170,9 @@ function AccidentLetter(): React.JSX.Element {
   const flag = (bad: boolean): { 'aria-invalid'?: true; 'aria-describedby'?: string } =>
     invalid && bad ? { 'aria-invalid': true, 'aria-describedby': errorId } : {}
 
+  if (notFound) return <NotFoundPage />
+  if (failed.length > 0 && !ready) return <PageError error={failed[0].error} retry={retry} />
+
   return (
     <div className="flex flex-1 flex-col overflow-hidden bg-background">
       <div className="min-h-0 flex-1 overflow-y-auto">
@@ -191,23 +197,12 @@ function AccidentLetter(): React.JSX.Element {
         />
 
         <div className={cn(SERVICE_WRAP, 'pb-16 pt-6')}>
-          {notFound ? (
-            <EmptyState
-              icon={FileText}
-              message={t('vehicles.noAccidents')}
-              actionLabel={t('vehicles.accidentsTitle')}
-              onAction={() => navigate('/vehicles/accidents')}
-            />
-          ) : failed ? (
+          {failed.length > 0 ? (
             <EmptyState
               icon={FileText}
               message={t('common.loadError')}
               actionLabel={t('common.retry')}
-              onAction={() => {
-                if (accidentsQuery.isError) void accidentsQuery.refetch()
-                if (vehicleQuery.isError) void vehicleQuery.refetch()
-                if (sitesQuery.isError) void sitesQuery.refetch()
-              }}
+              onAction={() => void retry()}
             />
           ) : !ready ? (
             <div className="flex flex-col gap-3">

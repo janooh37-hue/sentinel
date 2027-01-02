@@ -49,6 +49,8 @@ import { buttonVariants } from '@/components/ui/button-variants'
 import { EmptyState } from '@/components/ui/empty-state'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ApiError, api } from '@/lib/api'
+import { NotFoundPage } from '@/pages/NotFoundPage'
+import { PageError } from '@/pages/PageError'
 import type { VehicleFineRead } from '@/lib/api'
 import { cn } from '@/lib/utils'
 
@@ -191,6 +193,9 @@ function FinesLetterWizard(): React.JSX.Element {
     />
   ) : null
 
+  if (notFound) return <NotFoundPage />
+  if (vehicleQuery.isError && !vehicle) return <PageError error={vehicleQuery.error} retry={vehicleQuery.refetch} />
+
   return (
     <div className="flex flex-1 flex-col overflow-hidden bg-background">
       <header className="shrink-0 px-4 pb-2 pt-3 md:px-6 md:pb-3 md:pt-5">
@@ -230,16 +235,7 @@ function FinesLetterWizard(): React.JSX.Element {
       </header>
 
       <div className="flex-1 overflow-y-auto px-4 pb-24 md:px-6">
-        {notFound ? (
-          <Panel>
-            <EmptyState
-              icon={Car}
-              message={t('vehicles.noVehicles')}
-              actionLabel={t('vehicles.backHub')}
-              onAction={() => navigate('/vehicles')}
-            />
-          </Panel>
-        ) : vehicleQuery.isError ? (
+        {vehicleQuery.isError ? (
           <Panel>
             <EmptyState
               icon={Car}

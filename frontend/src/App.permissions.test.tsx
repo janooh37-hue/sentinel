@@ -257,22 +257,6 @@ describe('App route capability gates', () => {
     expect(await screen.findByText("This page isn't available")).toBeVisible()
   })
 
-  it.each([
-    [['books.create', 'books.author'], '/services/general_book', true],
-    [['books.create', 'books.edit'], '/services/report', true],
-    [[], '/services/general_book', false],
-    [['books.create'], '/services/report', false],
-    [['books.edit'], '/services/general_book', false],
-    [['books.edit'], '/services/general_book?revise=5', true],
-    [[], '/services/leave_application', true],
-  ] as const)('with %j opens %s: %s', async (extra, path, allowed) => {
-    capabilityState.allowed = new Set(['documents.generate', 'books.view', ...extra])
-    window.history.pushState({}, '', path)
-    render(<App />)
-
-    expect(await screen.findByText(allowed ? 'application-page' : "This page isn't available")).toBeVisible()
-  })
-
   it.each(routes)('renders %s with all required capabilities', async (path, capabilities, pageText) => {
     capabilityState.allowed = new Set(capabilities)
     window.history.pushState({}, '', path)

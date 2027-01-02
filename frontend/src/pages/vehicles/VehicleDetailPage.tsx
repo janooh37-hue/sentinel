@@ -79,6 +79,7 @@ import { cn } from '@/lib/utils'
 import { useUrlOverlay } from '@/lib/urlState'
 import { localized } from '@/lib/language'
 import { NotFoundPage } from '@/pages/NotFoundPage'
+import { PageError } from '@/pages/PageError'
 import { VehicleRecordLink } from './components/VehicleRecordLink'
 
 import {
@@ -522,6 +523,9 @@ export function VehicleDetailPage(): React.JSX.Element {
       ? `#${vehicle.site_id}`
       : EMPTY_VALUE
 
+  if (notFound) return <NotFoundPage />
+  if (vehicleQuery.isError && !vehicle) return <PageError error={vehicleQuery.error} retry={vehicleQuery.refetch} />
+
   return (
     <div className="flex flex-1 flex-col overflow-hidden bg-background">
       <ServicePage
@@ -573,9 +577,7 @@ export function VehicleDetailPage(): React.JSX.Element {
           </section>
         ) : null}
       >
-        {notFound ? (
-          <NotFoundPage />
-        ) : vehicleQuery.isError ? (
+        {vehicleQuery.isError ? (
           <div className="rounded-xl border border-border bg-surface">
             <EmptyState
               icon={Car}

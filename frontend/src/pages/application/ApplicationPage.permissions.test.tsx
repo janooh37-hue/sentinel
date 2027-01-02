@@ -228,6 +228,9 @@ describe('ApplicationPage service permissions', () => {
       'books.edit',
     ])
     renderPage('/services/demo_companion')
+    expect(await screen.findByRole('heading', { level: 1, name: i18n.t('notFound.title') })).toBeVisible()
+    cleanup()
+    renderPage()
 
     expect(await screen.findByText('Administration')).toBeVisible()
     expect(screen.queryByText('Other')).not.toBeInTheDocument()
@@ -335,6 +338,9 @@ describe('ApplicationPage service permissions', () => {
   ])('does not show or deep-link a service missing %s', async (_missing, allowed) => {
     capabilityState.allowed = new Set([...allowed, 'training.view'])
     renderPage('/services/general_book')
+    expect(screen.queryByText('subject')).not.toBeInTheDocument()
+    cleanup()
+    renderPage()
 
     expect(await screen.findByText('Leave & Attendance')).toBeVisible()
     expect(screen.queryByText('Administration')).not.toBeInTheDocument()
@@ -343,6 +349,24 @@ describe('ApplicationPage service permissions', () => {
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'word letter' } })
     expect(await screen.findByText('No services match your search.')).toBeVisible()
     expect(screen.queryByText('General Book')).not.toBeInTheDocument()
+  })
+
+  it.each([
+    [['books.create'], '/services/general_book', true],
+    [[], '/services/general_book', false],
+    [['books.edit'], '/services/general_book', false],
+    [['books.edit'], '/services/general_book?revise=5', true],
+    [['books.edit', 'books.templates'], '/services/general_book', true],
+  ] as const)('with %j opens %s: %s', async (extra, path, opens) => {
+    capabilityState.allowed = new Set(['documents.generate', 'books.view', 'books.service.General Book', ...extra])
+    renderPage(path)
+    const closed = { level: 1, name: i18n.t('notFound.title') }
+    if (opens) {
+      await waitFor(() => expect(api.getTemplateFields).toHaveBeenCalled())
+      expect(screen.queryByRole('heading', closed)).not.toBeInTheDocument()
+    } else {
+      expect(await screen.findByRole('heading', closed)).toBeVisible()
+    }
   })
 
   it('shows the fleet reporter only the Report tile on desktop', () => {

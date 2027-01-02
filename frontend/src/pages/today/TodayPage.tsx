@@ -36,6 +36,7 @@ import { siteToday } from '@/components/employees/useAttendanceAttention'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
+import { PageError } from '@/pages/PageError'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -109,18 +110,10 @@ function ReminderGuard({ dirty, saving }: { dirty: boolean; saving: boolean }) {
 export function TodayPage(): React.JSX.Element {
   const [params] = useSearchParams()
   const { user } = useAuth()
-  const { t } = useTranslation()
   const query = useQuery(todayQuery)
   if (!query.data) {
     if (query.isPending) return <Skeleton className="h-[320px] w-full rounded-2xl" />
-    return (
-      <div role="alert" className="flex items-center gap-3 p-4 text-destructive-text">
-        {t('today.loadError')}
-        <Button variant="secondary" disabled={query.isFetching} onClick={() => void query.refetch()}>
-          {t('common.retry')}
-        </Button>
-      </div>
-    )
+    return <PageError error={query.error} retry={query.refetch} />
   }
   return (
     <TodayPageInner

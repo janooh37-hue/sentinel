@@ -20,6 +20,7 @@ import { VehicleEditPage } from './VehicleEditPage'
 
 const testState = { canDeleteFiles: true }
 
+vi.mock('@/lib/authContext', async (load) => ({ ...(await load<object>()), useAuth: () => ({ status: 'authed', user: null }) }))
 vi.mock('@/lib/useCapabilities', () => ({
   useCapabilities: () => ({
     isLoading: false,
@@ -173,13 +174,13 @@ beforeEach(async () => {
 })
 
 describe('VehicleEditPage', () => {
-  it('offers a way back and retries a failed site lookup without reloading the vehicle', async () => {
+  it('offers other pages and retries a failed site lookup without reloading the vehicle', async () => {
     vi.mocked(api.getVehicle).mockResolvedValue(baseVehicle())
     vi.mocked(api.listVehicleSites).mockRejectedValueOnce(new ApiError(503, 'UNAVAILABLE', 'Unavailable'))
     renderEditor()
-    await screen.findByText(i18n.t('vehicles.import.sitesLoadError'))
-    expect(screen.getByRole('link', { name: i18n.t('vehicles.selectVehicleToEdit') })).toHaveAttribute('href', '/vehicles/edit')
-    await userEvent.click(screen.getByRole('button', { name: i18n.t('vehicles.retry') }))
+    expect(await screen.findByRole('heading', { level: 1, name: i18n.t('pageError.title') })).toBeVisible()
+    expect(screen.getByRole('navigation', { name: i18n.t('helpPage.pages') })).toBeVisible()
+    await userEvent.click(screen.getByRole('button', { name: i18n.t('common.retry') }))
     expect(await screen.findByLabelText('Make')).toBeInTheDocument()
     expect(api.getVehicle).toHaveBeenCalledOnce()
     expect(api.listVehicleSites).toHaveBeenCalledTimes(2)

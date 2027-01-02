@@ -43,14 +43,25 @@ export function editsOnlyOwnPapers(
 /** Both are written in Word: starting one reserves a number, then opens its Word page. */
 const WORD_SERVICES: readonly string[] = ['General Book', 'Report']
 
-/** Start a paper in Word and finish it. Scoped roles write their Reports under their own rules. */
-export function canStartWordPaper(has: (capability: string) => boolean): boolean {
-  return has('books.create') && (has('books.edit') || has('books.author'))
+/** Start a paper in Word and finish it: `books.create` covers the papers they create. Only a
+ *  correspondent can lose that, by losing the `books.author` their role starts with.
+ *  Scoped roles write their Reports under their own rules. */
+export function canStartWordPaper(
+  has: (capability: string) => boolean,
+  user: { role?: string } | null | undefined,
+): boolean {
+  return has('books.create') && (has('books.edit') || has('books.author') || user?.role !== 'correspondent')
 }
 
-/** Whether this service can be started, for someone without a scoped role. */
-export function canStartService(service: string, has: (capability: string) => boolean): boolean {
-  return !WORD_SERVICES.includes(service) || canStartWordPaper(has)
+/** Whether to offer this service to someone without a scoped role. The General Book form
+ *  is also where Word templates are managed. */
+export function canStartService(
+  service: string,
+  has: (capability: string) => boolean,
+  user: { role?: string } | null | undefined,
+): boolean {
+  return !WORD_SERVICES.includes(service) || canStartWordPaper(has, user) ||
+    (service === 'General Book' && has('books.templates'))
 }
 
 /** Writing a General Book does not depend on what the user may read in Records. */

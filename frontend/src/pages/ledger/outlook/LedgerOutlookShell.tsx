@@ -34,6 +34,7 @@ import { ledgerUnreadCountKey } from '@/lib/useLedgerUnreadCount'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { canSendEmail } from '@/lib/paperAccess'
 import { Button } from '@/components/ui/button'
+import { PageError } from '@/pages/PageError'
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
 import { useLedgerTabs } from '../useLedgerTabs'
 import { OutlookComposePage, type OutlookComposePrefill } from '../OutlookComposePage'
@@ -574,24 +575,9 @@ export function LedgerOutlookShell({ onNavigate }: LedgerOutlookShellProps = {})
 
   if (requestedEntryQuery.isError) {
     return (
-      <div
-        className="flex flex-1 flex-col items-center justify-center gap-4 bg-background p-6"
-      >
-        {switcher && <div className="w-full max-w-[236px]">{switcher}</div>}
-        <div
-          dir="auto"
-          role="alert"
-          className="flex max-w-md flex-col items-center gap-4 rounded-2xl border border-destructive/30 bg-surface p-6 text-center"
-        >
-          <p className="text-sm font-medium text-foreground">{t('common.loadError')}</p>
-          <button
-            type="button"
-            onClick={() => void requestedEntryQuery.refetch()}
-            className="rounded-full bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
-          >
-            {t('common.retry')}
-          </button>
-        </div>
+      <div className="flex min-h-0 flex-1 flex-col bg-background">
+        {switcher && <div className="w-full max-w-[268px] p-4 pb-0">{switcher}</div>}
+        <PageError error={requestedEntryQuery.error} retry={requestedEntryQuery.refetch} />
       </div>
     )
   }

@@ -15,6 +15,8 @@ import { DialogRoot, DialogContent, DialogHeader, DialogTitle, DialogDescription
 import { SavedRecordActions } from '@/components/books/SavedRecordActions'
 import { pickEmployeeName } from '@/lib/employeeName'
 import { booksLedgerHref, createdRecordState, readLedgerReturn } from '@/pages/ledger/booksLedgerReturn'
+import { NotFoundPage } from '@/pages/NotFoundPage'
+import { PageError } from '@/pages/PageError'
 import { WordSteps } from './WordSteps'
 
 const DocPdfCanvas = lazy(() => import('@/pages/application/DocPdfCanvas'))
@@ -135,13 +137,16 @@ export function WordSessionPage(): React.JSX.Element {
     setTemplateAction(action)
   }
   const error = bookQuery.error ?? (!noActiveSession ? sessionQuery.error : null)
+  if (error instanceof ApiError && (error.status === 403 || error.status === 404)) return <NotFoundPage />
+  const retry = () => Promise.all([
+    bookQuery.isError && bookQuery.refetch(),
+    sessionQuery.isError && !noActiveSession && sessionQuery.refetch(),
+  ])
+  if (error && (!book || (!session && !finishedBook))) return <PageError error={error} retry={retry} />
   if (error) return (
     <div role="alert" className="flex flex-wrap items-center gap-3 p-3 sm:p-6">
       <span className="text-sm text-destructive">{apiErrorMessage(error)}</span>
-      <Button type="button" variant="outline" disabled={bookQuery.isFetching || sessionQuery.isFetching} onClick={() => {
-        if (bookQuery.isError) void bookQuery.refetch()
-        if (sessionQuery.isError && !noActiveSession) void sessionQuery.refetch()
-      }}>{t('common.retry')}</Button>
+      <Button type="button" variant="outline" disabled={bookQuery.isFetching || sessionQuery.isFetching} onClick={() => void retry()}>{t('common.retry')}</Button>
     </div>
   )
   if (!book || (!session && !finishedBook)) return <p className="p-3 text-muted-foreground sm:p-6">{t('common.loading')}</p>

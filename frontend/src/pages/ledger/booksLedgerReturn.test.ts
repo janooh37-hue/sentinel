@@ -13,7 +13,11 @@ describe('New book from the Books desk', () => {
     expect(ledgerPaperServices(holding(CAPS), operator)).toEqual(['General Book'])
     expect(ledgerPaperServices(holding([...shared, 'books.service.Report']), operator)).toEqual(['Report'])
     expect(ledgerPaperServices(holding(both), operator)).toEqual(['General Book', 'Report'])
-    for (const missing of shared) {
+    // Whoever creates a paper may finish it, except a correspondent who lost that.
+    const unfinished = holding(both.filter((cap) => cap !== 'books.edit'))
+    expect(ledgerPaperServices(unfinished, operator)).toEqual(['General Book', 'Report'])
+    expect(ledgerPaperServices(unfinished, { ...operator, role: 'correspondent' })).toEqual([])
+    for (const missing of shared.filter((cap) => cap !== 'books.edit')) {
       expect(ledgerPaperServices(holding(both.filter((cap) => cap !== missing)), operator), missing).toEqual([])
     }
     // A scoped role has no Books desk, whatever it holds.

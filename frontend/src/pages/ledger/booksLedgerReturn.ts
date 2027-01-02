@@ -34,18 +34,17 @@ export type BooksLedgerPlace = {
 }
 
 type Has = (capability: string) => boolean
-type User = (Pick<SessionUser, 'scoped_role'> & Partial<Pick<SessionUser, 'id'>>) | null | undefined
+type User = (Pick<SessionUser, 'scoped_role'> & Partial<Pick<SessionUser, 'id' | 'role'>>) | null | undefined
 
 const STATE_KEY = 'booksLedgerReturn'
 
 /**
  * The papers this person can start here. Each needs the Books Ledger desk
  * (`books.ledger`, no scoped role), its own service, and the Word path end to end:
- * `books.create` starts the paper, `books.edit` or `books.author` opens and
- * finishes the Word session.
+ * see `canStartWordPaper`.
  */
 export function ledgerPaperServices(has: Has, user: User): LedgerPaperService[] {
-  if (scopedRoleOf(user) !== null || !has(BOOKS_LEDGER_CAP) || !canStartWordPaper(has)) return []
+  if (scopedRoleOf(user) !== null || !has(BOOKS_LEDGER_CAP) || !canStartWordPaper(has, user)) return []
   return LEDGER_PAPER_SERVICES.filter((service) => isQuickActionAllowed(service, has))
 }
 

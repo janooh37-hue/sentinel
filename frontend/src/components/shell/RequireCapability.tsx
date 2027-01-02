@@ -3,11 +3,9 @@
  * help page in place, keeping the URL. Backend enforcement remains the security boundary.
  */
 
-import { lazy, Suspense } from 'react'
-
 import { useCapabilities } from '@/lib/useCapabilities'
-
-const NotFoundPage = lazy(() => import('@/pages/NotFoundPage').then((m) => ({ default: m.NotFoundPage })))
+import { NotFoundPage } from '@/pages/NotFoundPage'
+import { PageError } from '@/pages/PageError'
 
 function Spinner(): React.JSX.Element {
   return (
@@ -24,9 +22,11 @@ interface RequireAnyCapabilityProps {
 
 /** Route guard for destinations shared by distinct capabilities. */
 export function RequireAnyCapability({ caps, children }: RequireAnyCapabilityProps): React.JSX.Element {
-  const { has, isLoading } = useCapabilities()
+  const { has, isLoading, retry } = useCapabilities()
   if (isLoading) return <Spinner />
-  if (!caps.some(has)) return <Suspense fallback={<Spinner />}><NotFoundPage /></Suspense>
+  // The list of pages never arrived: that says nothing about this one.
+  if (retry) return <PageError error={null} retry={retry} />
+  if (!caps.some(has)) return <NotFoundPage />
   return <>{children}</>
 }
 

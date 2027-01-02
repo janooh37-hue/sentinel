@@ -13,6 +13,7 @@ import type { EditState } from '@/components/access/editState'
 import { WorkforceScopeSection } from '@/components/access/WorkforceScopeSection'
 import { ServiceArtwork, type ServiceArtworkId } from '@/components/ui/service-artwork'
 import { EmptyState } from '@/components/ui/empty-state'
+import { PageError } from '@/pages/PageError'
 import { Skeleton } from '@/components/ui/skeleton'
 import { DefaultAvatar } from '@/components/employees/DefaultAvatar'
 import {
@@ -649,13 +650,7 @@ function PermissionsWorkspace(): React.JSX.Element {
     )
   }
 
-  if (usersRead.failed) {
-    return (
-      <div className="flex flex-1 items-center justify-center bg-background p-8">
-        <EmptyState message={t('access.permissions.loadError')} />
-      </div>
-    )
-  }
+  if (usersRead.failed) return <PageError error={usersRead.query.error} retry={usersRead.query.refetch} />
 
   return (
     <div className="flex flex-1 flex-col overflow-auto bg-background">

@@ -38,6 +38,8 @@ import {
   type SignatureHistoryItemRead,
   type SignatureRead,
 } from '@/lib/api'
+import { NotFoundPage } from '@/pages/NotFoundPage'
+import { PageError } from '@/pages/PageError'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
@@ -266,18 +268,13 @@ export function SignaturePlacementPage(): React.JSX.Element {
     },
   })
 
-  if (!Number.isFinite(documentId)) {
-    return <PlacementShell isAr={isAr} onBack={() => navigate(-1)} title={t('signaturePlacement.title')} body={
-      <ErrorState message={t('errors.generic')} />
-    } />
-  }
+  if (!Number.isFinite(documentId)) return <NotFoundPage />
+  if (editorQuery.isError) return <PageError error={editorQuery.error} retry={editorQuery.refetch} />
 
   const body = editorQuery.isPending ? (
     <div className="flex h-full min-h-[320px] items-center justify-center">
       <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
     </div>
-  ) : editorQuery.isError ? (
-    <ErrorState message={apiErrorMessage(editorQuery.error)} />
   ) : !description ? null : !placementMode && !identifyMode ? (
     <ErrorState
       message={

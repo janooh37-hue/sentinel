@@ -1251,7 +1251,7 @@ test('Finish completing while locked retains the finished view without a duplica
   expect(backend.createdBookIds).toEqual([book.id])
 })
 
-test('late create response opens the new book only after unlock and never shows over the lock', async ({
+test('late create response stays behind the lock and opens the new book once unlocked', async ({
   page,
   backend,
 }) => {
@@ -1273,7 +1273,10 @@ test('late create response opens the new book only after unlock and never shows 
   await expect.poll(() => backend.createdBookIds.length).toBe(2)
   const replacement = backend.latestCreatedBook()
   await expect(page.locator('#lock-pwd')).toBeFocused()
-  await expectClickBlocked(page.locator('#main-content button').first())
+  // The app may already be on the new page; nothing of it can be seen or used.
+  await expect(page).toHaveURL(new RegExp(`/books/${replacement.id}/word$`))
+  await expect(page.getByText(replacement.ref_number, { exact: true }).first()).toBeHidden()
+  await expectFocusInside(page, '.lock-overlay')
 
   await unlockWithKeyboard(page, locale)
   await expectWordPage(page, replacement)

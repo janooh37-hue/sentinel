@@ -132,21 +132,15 @@ def effective_caps(db: Session, user: User) -> set[str]:
             .all()
         )
         now = datetime.now(UTC).replace(tzinfo=None)
-        denied: set[str] = set()
         for ov in overrides:
             if ov.effect == "grant":
                 if ov.expires_at is not None and ov.expires_at <= now:
                     if ov.capability in role_caps or ov.capability in dynamic_caps:
-                        denied.add(ov.capability)
+                        caps.discard(ov.capability)
                     continue
                 caps.add(ov.capability)
             elif ov.effect == "deny":
-                denied.add(ov.capability)
-        caps -= denied
-        # Whoever may start a paper may write it; without this the number is reserved and
-        # the Word page then refuses them. Denying books.author itself still wins.
-        if "books.create" in caps and "books.edit" not in caps and "books.author" not in denied:
-            caps.add("books.author")
+                caps.discard(ov.capability)
         scoped = scoped_role(user.role)
         if scoped is not None:
             # Hard ceiling: a grant override (or a stale/edited role_permissions
