@@ -20,7 +20,7 @@
   Record's own reference. Its sender also sees opened and done counts (`Eye`, `CheckCheck`).
 - **Rail order.** Inbox, Direct Messages, Requires my review, Sent and Drafts come first, then a
   line, then Completed, Archived and Shared work. Folders and filing rules wait at the foot under
-  **Folders and more** (`RailFolders`), closed until the person opens it and remembered per account
+  **Settings** (`RailFolders`), closed until the person opens it and remembered per account
   on that device. Following a folder link or dragging a row opens it; an unread rule notice shows
   on the closed row. The department switch stays in sight for a
   person with more than one department, because the boxes show one at a time.

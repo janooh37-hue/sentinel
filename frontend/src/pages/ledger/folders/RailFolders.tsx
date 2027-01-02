@@ -1,5 +1,5 @@
 import { useEffect, useId, useState, type ReactNode } from 'react'
-import { ChevronDown, CircleAlert, FolderCog } from 'lucide-react'
+import { ChevronDown, CircleAlert, Settings } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import { useAuth } from '@/lib/authContext'
@@ -63,7 +63,7 @@ export function RailFolders({ active, shared, children }: {
   return <div className="mt-auto shrink-0 pt-2">
     <button type="button" aria-expanded={shown} aria-controls={id} onClick={toggle}
       className="flex min-h-11 w-full items-center gap-2 rounded-md px-2 text-start text-sm text-rail-text hover:bg-rail-2 xl:pointer-fine:min-h-9">
-      <FolderCog aria-hidden className="size-4 shrink-0" />
+      <Settings aria-hidden className="size-4 shrink-0" />
       <span className="min-w-0 truncate">{t(`${FOLDERS}.section`)}</span>
       {!shown && notices > 0 && <span className="ms-auto flex items-center gap-1 text-xs"><CircleAlert aria-hidden className="size-3.5" /><span aria-hidden className="tabular-nums">{notices}</span><span className="sr-only">{t(`${FOLDERS}.newRuleNotices`, { count: notices })}</span></span>}
       <ChevronDown aria-hidden className={cn('size-4 shrink-0 transition-transform duration-200 motion-reduce:transition-none', (shown || !notices) && 'ms-auto', shown && 'rotate-180')} />

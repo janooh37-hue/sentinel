@@ -6170,7 +6170,7 @@
       "messageRange": "الرسائل من {{first}} إلى {{last}}"
     },
     "folders": {
-      "section": "المجلدات والمزيد",
+      "section": "الإعدادات",
       "postFolders": "مجلدات الأقسام",
       "clearFolder": "إلغاء التصفية حسب المجلد",
       "noDepartments": "لا توجد مجلدات أقسام متاحة.",

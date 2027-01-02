@@ -5726,7 +5726,7 @@
       "messageRange": "Messages {{first}}–{{last}}"
     },
     "folders": {
-      "section": "Folders and more",
+      "section": "Settings",
       "postFolders": "Department folders",
       "clearFolder": "Clear folder filter",
       "noDepartments": "No department folders are available.",
