@@ -1,6 +1,7 @@
 # backend/tests/conftest.py
 from __future__ import annotations
 
+import functools
 import gc
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -26,7 +27,18 @@ def pytest_configure(config: pytest.Config) -> None:
         config.stash[_shard] = sharding.parse(value)
     # With ``-n``, only the workers run tests, so only they need the application.
     if hasattr(config, "workerinput") or not config.getoption("numprocesses", None):
+        _analyse_endpoints_once()
         config.pluginmanager.import_plugin("tests.app_fixtures")
+
+
+def _analyse_endpoints_once() -> None:
+    """FastAPI reads an endpoint's signature when a router declares it and again when the app
+    includes the router, and a shared dependency's once per route. Reading each one once
+    takes half a second off every run.
+    """
+    from fastapi.dependencies import utils
+
+    utils.get_typed_signature = functools.cache(utils.get_typed_signature)
 
 
 def pytest_ignore_collect(collection_path: Path, config: pytest.Config) -> bool | None:

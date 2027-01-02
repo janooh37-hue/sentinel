@@ -437,6 +437,3 @@ def create_app() -> FastAPI:
 
     log.info("FastAPI app ready (dev_mode=%s, data_dir=%s)", settings.dev_mode, settings.data_dir)
     return app
-
-
-app = create_app()
