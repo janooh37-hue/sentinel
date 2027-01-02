@@ -407,8 +407,19 @@ describe('New book from the desk', () => {
   it.each(NEW_BOOK_CAPS)('is not offered without %s', async (missing) => {
     session.caps = NEW_BOOK_CAPS.filter((capability) => capability !== missing)
     mount()
-    await screen.findByRole('searchbox')
+    await screen.findAllByRole('button', { name: 'New message' })
+    expect(screen.queryByRole('button', { name: 'Create new' })).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'New book' })).not.toBeInTheDocument()
+  })
+
+  it('is the button itself when nothing else may be created', async () => {
+    session.caps = NEW_BOOK_CAPS
+    const answer = vi.mocked(globalThis.fetch).getMockImplementation()!
+    vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => String(input).includes('/org/directory')
+      ? Response.json({ ...DIRECTORY, mine: [] }) : answer(input, init))
+    mount('/ledger?tab=books&folder=3')
+    await userEvent.click((await screen.findAllByRole('link', { name: 'New book' }))[0])
+    expect(screen.getByLabelText('Path')).toHaveTextContent('/services/general_book')
   })
 
   it.each([
@@ -417,7 +428,8 @@ describe('New book from the desk', () => {
   ])('%s opens its service, keeping the folder out of the URL', async (name, path) => {
     session.caps = [...NEW_BOOK_CAPS, 'books.service.Report']
     mount('/ledger?tab=books&folder=3')
-    await userEvent.click((await screen.findAllByRole('link', { name }))[0])
+    await userEvent.click((await screen.findAllByRole('button', { name: 'Create new' }))[0])
+    await userEvent.click(await screen.findByRole('menuitem', { name: new RegExp(`^${name}`) }))
     expect(screen.getByLabelText('Path')).toHaveTextContent(path)
     expect(screen.getByLabelText('URL')).toBeEmptyDOMElement()
     expect(JSON.parse(screen.getByLabelText('Router state').textContent ?? '')).toEqual({

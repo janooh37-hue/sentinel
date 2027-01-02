@@ -11,6 +11,9 @@
   Completed, Archived, Shared work). There is no separate queue for Records or for sends that
   predate the desk. A direct Record send has no department, so it stays with the reader's
   primary one. Former `?scope=` and `?workspace=records` links redirect to the matching box.
+- **Create new** (`CreateMenu`) is the desk's only create button: a 44px navy pill on
+  the rail tokens, with a list of New message, New book and New report. It lists only what the
+  person may create; with one kind, the button is that action. Phones show the short label.
 - **Status is shared.** Opened, done and archived are the same in the Ledger and in Records.
   Work addressed to a whole department is the exception: its handler completes it.
 - **Row.** Person and date; subject; then purpose mark and reference. A Record send shows the
