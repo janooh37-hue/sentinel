@@ -52,7 +52,7 @@ if ($LASTEXITCODE -eq 0) {
 }
 
 # Local dev keeps the interactive docs + JSON-free logs; production defaults dev_mode off.
-$backendCmd = "`$env:GSSG_DEV_MODE='true'; & '$venvPy' -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8765 --app-dir '$root\backend'"
+$backendCmd = "`$env:GSSG_DEV_MODE='true'; & '$venvPy' -m uvicorn app.main:create_app --factory --reload --host 127.0.0.1 --port 8765 --app-dir '$root\backend'"
 $frontendCmd = "Set-Location '$frontendDir'; pnpm dev"
 
 Write-Host "Starting backend on http://127.0.0.1:8765 ..." -ForegroundColor Cyan

@@ -57,13 +57,16 @@ def _wait_for_server(port: int, timeout: float = 10.0) -> bool:
 
 
 def main() -> int:
+    # Not at the top: Windows re-runs this file in each Word and certificate worker.
+    from app.main import create_app
+
     settings = get_settings()
     port = settings.port or _probe_free_port()
 
     log.info("Starting uvicorn on 127.0.0.1:%d", port)
 
     config = uvicorn.Config(
-        "app.main:app",
+        create_app(),
         host="127.0.0.1",
         port=port,
         log_level=settings.log_level.lower(),
