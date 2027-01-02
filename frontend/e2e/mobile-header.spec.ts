@@ -351,7 +351,10 @@ async function viewportInfo(page: Page): Promise<{ vw: number; vh: number; docSW
   }))
 }
 
-/** A point in the page that is not inside an interactive element and not inside `avoid`. */
+/**
+ * A point in the page that is not inside `avoid` or an interactive element. Chromium sends a touch that lands
+ * beside a button to that button, so prefer a point with no control within a fingertip; a 160px screen has none.
+ */
 async function blankPoint(page: Page, avoid: Locator): Promise<{ x: number; y: number }> {
   const box = await rectOf(avoid)
   const p = await page.evaluate(
@@ -359,6 +362,9 @@ async function blankPoint(page: Page, avoid: Locator): Promise<{ x: number; y: n
       const interactive = 'a,button,input,select,textarea,label,summary,[role=button],[role=dialog],[tabindex]'
       const vw = window.innerWidth
       const vh = window.innerHeight
+      const near = Array.from(document.querySelectorAll(interactive), (el) => el.getBoundingClientRect())
+      const FINGER = 16
+      let fallback: { x: number; y: number } | null = null
       for (let y = 4; y < vh; y += 14) {
         for (let x = 4; x < vw; x += 14) {
           if (x >= (bx as number) - 6 && x <= (br as number) + 6 && y >= (by as number) - 6 && y <= (bb as number) + 6) {
@@ -366,11 +372,15 @@ async function blankPoint(page: Page, avoid: Locator): Promise<{ x: number; y: n
           }
           const el = document.elementFromPoint(x, y)
           if (el && el !== document.documentElement && el !== document.body && !el.closest(interactive)) {
-            return { x, y }
+            const beside = near.some(
+              (r) => r.width > 0 && x > r.left - FINGER && x < r.right + FINGER && y > r.top - FINGER && y < r.bottom + FINGER,
+            )
+            if (!beside) return { x, y }
+            fallback ??= { x, y }
           }
         }
       }
-      return null
+      return fallback
     },
     [box.x, box.y, box.r, box.b],
   )

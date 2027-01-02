@@ -456,6 +456,7 @@ class SyntheticApi {
         'documents.generate',
         'books.view',
         'books.service.General Book',
+        `books.writecategory.${CLASSIFICATION_CODE}`,
         ...(this.workforceAllowed ? ['workforce.dashboard.view'] : []),
       ])
       return
@@ -545,6 +546,14 @@ class SyntheticApi {
       return
     }
     if (method === 'GET' && path === '/notify/templates') {
+      await this.fulfillJson(route, [])
+      return
+    }
+    if (method === 'GET' && path === '/settings/form-papers') {
+      await this.fulfillJson(route, { protect_only: false, forms: {} })
+      return
+    }
+    if (method === 'GET' && path === '/feedback/mine') {
       await this.fulfillJson(route, [])
       return
     }
