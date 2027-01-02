@@ -787,7 +787,7 @@ function Send-MngNewLogLines($Stream, [hashtable] $Cursor, [bool] $Structured, [
 
 function Show-MngLogs {
     param([string] $Root, [string] $Service,
-        [ValidateSet('app', 'stdout', 'stderr', 'events')] [string] $Source = 'app',
+        [ValidateSet('app', 'stdout', 'stderr', 'events', 'portal')] [string] $Source = 'app',
         [ValidateSet('', 'DEBUG', 'INFO', 'WARN', 'WARNING', 'ERROR', 'CRITICAL')] [string] $Level,
         [string] $Since, [ValidateRange(0, 5000)] [int] $Tail = 40, [switch] $Follow)
     $severity = if ($Level) { Get-MngLogSeverity $Level } else { 10 }
@@ -798,12 +798,13 @@ function Show-MngLogs {
         return
     }
     $structured = $Source -eq 'app'
-    if (-not $structured -and ($Level -or $Since)) { throw 'Raw stdout/stderr do not support -Level or -Since. Use: mng logs -Source app' }
+    if (-not $structured -and ($Level -or $Since)) { throw 'Raw stdout, stderr and portal logs do not support -Level or -Since. Use: mng logs -Source app' }
     $config = Get-MngConfig -Root $Root -Service $Service
     $path = switch ($Source) {
         'app' { if ($config.AppLogDir) { Join-Path $config.AppLogDir 'gssg.log' } }
         'stdout' { $config.StdoutLog }
         'stderr' { $config.StderrLog }
+        'portal' { if ($config.AppLogDir) { Join-Path $config.AppLogDir 'portal-stderr.log' } }
     }
     $hint = if ($structured) { 'Check GSSG_DATA_DIR and app startup; run: mng logs -Stderr' }
         else { 'Check NSSM log redirection and permissions; run: mng logs -Source events' }

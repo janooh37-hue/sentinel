@@ -1,4 +1,5 @@
-# GSSG Manager — Cloudflare Tunnel (public https://gssg.app).
+# GSSG Manager — Cloudflare Tunnel (public https://gssg.app and the employee page,
+# https://helpdesk.gssg.app). cloudflared reads this file only when it starts.
 #
 # cloudflared makes OUTBOUND-ONLY connections to Cloudflare's edge; no inbound
 # ports, no router changes. Public TLS terminates at Cloudflare; between edge
@@ -16,6 +17,9 @@ credentials-file: C:\Users\Admin\.cloudflared\561c7c0f-32f1-435a-8cc7-bcbe780704
 ingress:
   - hostname: gssg.app
     service: http://127.0.0.1:8765
+  # The employee page's own program (backend/serve_portal.py). Never the staff app's port.
+  - hostname: helpdesk.gssg.app
+    service: http://127.0.0.1:8767
   - hostname: mesh.gssg.app
     service: http://127.0.0.1:4430
   - service: http_status:404

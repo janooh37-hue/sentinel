@@ -39,6 +39,7 @@ def scope(event: str, paths: Iterable[str]) -> tuple[str, bool, bool]:
             "scripts/mng-rehearsal.ps1",
             "scripts/mng-observability.ps1",
             "scripts/mng-observability.Tests.ps1",
+            "scripts/install-portal-service.ps1",
         }:
             windows = True
         else:

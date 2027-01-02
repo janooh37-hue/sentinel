@@ -255,6 +255,12 @@ Describe 'mng operator status and logs' {
         $result[1] | Should Be $script:errorLine
     }
 
+    It 'reads the employee page log beside the staff service logs' {
+        [IO.File]::WriteAllLines((Join-Path $script:fixtureLogs 'portal-stderr.log'), [string[]]@('a code could not be sent'))
+        $result = @(Show-MngLogs -Root $script:fixtureRoot -Service MngFixture -Source portal -Tail 2)
+        $result[0] | Should Be 'a code could not be sent'
+    }
+
     It 'follows appends and replacement after rotation without replaying existing entries' {
         $path = Join-Path $script:fixtureLogs 'service-stdout.log'
         [IO.File]::WriteAllText($path, "initial`n")

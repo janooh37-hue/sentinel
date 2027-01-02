@@ -782,6 +782,8 @@ def _run_openwa_health() -> None:
     try:
         ok = openwa_client.health()
         notify_dispatch.record_health(ok)
+        if portal_session := get_settings().openwa_portal_session:
+            notify_dispatch.record_portal_health(openwa_client.health(portal_session))
     except Exception:
         log.exception("scheduler: openwa health check failed")
 

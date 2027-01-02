@@ -41,7 +41,7 @@ param(
     [int] $Tail = 40,
     [switch] $Stderr,
     [switch] $Json,
-    [ValidateSet('app', 'stdout', 'stderr', 'events')]
+    [ValidateSet('app', 'stdout', 'stderr', 'events', 'portal')]
     [string] $Source = 'app',
     [ValidateSet('Debug', 'Info', 'Warning', 'Error', 'Critical')]
     [string] $Level,
@@ -55,6 +55,8 @@ $ErrorActionPreference = 'Stop'
 
 # -- Paths / constants --------------------------------------------------------
 $Service     = 'GSSGManager'
+$PortalService = 'GSSGPortal'  # The employee page; optional (install-portal-service.ps1).
+$PortalPort  = 8767
 $Root        = Split-Path -Parent $PSScriptRoot
 . (Join-Path $PSScriptRoot 'mng-observability.ps1')
 $FrontendDir = Join-Path $Root 'frontend'
@@ -442,7 +444,7 @@ function Invoke-MngServiceCommand([string] $Verb) {
     Assert-Admin $Verb
     Use-MngMutation {
         if ($Verb -eq 'stop') {
-            Set-MngServiceRunning $false
+            Set-MngServiceRunning $false -Always
             try {
                 Invalidate-MngReceipt 'stop does not verify a release; run mng update to verify it.'
             } catch {
@@ -466,19 +468,63 @@ function Invoke-MngServiceCommand([string] $Verb) {
         $notBefore = if ($Verb -eq 'restart') { [datetime]::UtcNow } else { [datetime]::MinValue }
         Set-MngServiceRunning $true
         $null = Wait-Healthy $config.Port $notBefore $before
+        Start-MngPortal
         Show-MngStatus -Root $Root -Service $Service
     }
 }
 
 
-function Set-MngServiceRunning([bool] $Running) {
+function Get-MngPortalStart {
+    # Nothing: not installed. 4: an operator closed the page by disabling the service.
+    $key = "HKLM:\SYSTEM\CurrentControlSet\Services\$PortalService"
+    if (Test-Path -LiteralPath $key) { return [int](Get-ItemProperty -LiteralPath $key -ErrorAction Stop).Start }
+}
+
+function Start-MngPortal {
+    # Only after the staff release is verified: until then employees' entries could be lost
+    # in a rollback. The office must not lose a healthy release because the page fails.
+    $start = Get-MngPortalStart
+    if ($null -eq $start -or $start -eq 4) { return }
+    try {
+        Set-Service -Name $PortalService -StartupType Automatic
+        Set-MngServiceState $PortalService $true
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        # It opens its port only after it has checked the database.
+        while (-not (Test-MngPortalListening)) {
+            if ($clock.ElapsedMilliseconds -ge 30000) { throw "It did not open port $PortalPort." }
+            Start-Sleep -Milliseconds 500
+        }
+    } catch {
+        Write-Warning "The employee page is not running: $($_.Exception.Message) Run mng logs -Source portal, then mng restart."
+    }
+}
+
+function Test-MngPortalListening {
+    $portal = Get-MngServiceIdentity -Service $PortalService -Port $PortalPort
+    return ($portal.State -eq 'running' -and $portal.Owned -eq $true)
+}
+
+function Set-MngServiceRunning([bool] $Running, [switch] $Always) {
+    # The employee page runs the same venv, code and database, so it stops first: its open
+    # files would block the switch, and old code could meet a new schema. If it does not
+    # stop, neither does the staff app, unless the staff app must stop in any case (-Always).
+    $portalError = $null
+    if (-not $Running -and $null -ne (Get-MngPortalStart)) {
+        try { Set-MngServiceState $PortalService $false }
+        catch { if (-not $Always) { throw }; $portalError = $_ }
+    }
+    Set-MngServiceState $Service $Running
+    if ($portalError) { throw $portalError }
+}
+
+function Set-MngServiceState([string] $Name, [bool] $Running) {
     # Windows PowerShell 5.1 does not load this assembly in an ssh session.
     Add-Type -AssemblyName System.ServiceProcess
-    $controller = [System.ServiceProcess.ServiceController]::new($Service)
+    $controller = [System.ServiceProcess.ServiceController]::new($Name)
     try {
         $desired = if ($Running) { 'Running' } else { 'Stopped' }
         if ($controller.Status -ne $desired) {
-            Write-Host "  Waiting for $Service to reach $desired ..."
+            Write-Host "  Waiting for $Name to reach $desired ..."
             if ($Running) {
                 if ($controller.Status -ne 'StartPending') { $controller.Start() }
             } elseif ($controller.Status -ne 'StopPending') {
@@ -487,7 +533,8 @@ function Set-MngServiceRunning([bool] $Running) {
             $controller.WaitForStatus($desired, [timespan]::FromSeconds(30))
         }
     } catch {
-        throw "Windows service $Service did not reach $desired; check service events (mng logs -Source events)."
+        $hint = if ($Name -eq $PortalService) { 'mng logs -Source portal' } else { 'service events (mng logs -Source events)' }
+        throw "Windows service $Name did not reach $desired; check $hint."
     } finally {
         $controller.Dispose()
     }
@@ -497,8 +544,14 @@ function Set-MngAutoStart([bool] $Enabled) {
     # install-service.ps1 registers an automatic start. While the files or the
     # schema are unverified, a reboot must not start them.
     $type = if ($Enabled) { 'Automatic' } else { 'Manual' }
-    try { Set-Service -Name $Service -StartupType $type }
-    catch { throw "Could not set the start type of $Service to $type." }
+    # Start-MngPortal makes the employee page automatic again, where a failure only warns.
+    $names = @($Service)
+    $portalStart = Get-MngPortalStart
+    if (-not $Enabled -and $null -ne $portalStart -and $portalStart -ne 4) { $names += $PortalService }
+    foreach ($name in $names) {
+        try { Set-Service -Name $name -StartupType $type }
+        catch { throw "Could not set the start type of $name to $type." }
+    }
 }
 
 function Wait-Healthy([int] $Port, [datetime] $NotBefore, $Previous, [int] $TimeoutMilliseconds = 30000) {
@@ -1116,6 +1169,7 @@ function Invoke-MngReturn($Receipt, $Config, [string] $Reason) {
     }
     $Receipt.result = 'failed'
     Set-MngStage $Receipt 'rolled-back' "$Reason The previous version $($Receipt.previous_sha) is running again."
+    Start-MngPortal
 }
 
 function Test-MngUnfinishedMigration($Receipt) {
@@ -1248,6 +1302,7 @@ function Invoke-Update([switch] $Force, [switch] $Deploy) {
             if ($reuse -and $before -ceq $target -and -not $Force -and
                 (Test-MngAlreadyVerified $previous $target $config $bundle)) {
                 Write-Host "  Already verified: $target." -ForegroundColor Green
+                Start-MngPortal # The run that verified it may have died before this.
                 Show-MngStatus -Root $Root -Service $Service
                 return
             }
@@ -1305,7 +1360,7 @@ function Invoke-Update([switch] $Force, [switch] $Deploy) {
                 } elseif (Test-MngUnsafeVersion $receipt) {
                     # Older code must not meet a newer schema, and the unverified
                     # version must not write to it either.
-                    try { Set-MngServiceRunning $false } catch { $failure += " $($_.Exception.Message)" }
+                    try { Set-MngServiceRunning $false -Always } catch { $failure += " $($_.Exception.Message)" }
                     try { Set-MngAutoStart $false } catch { $failure += " $($_.Exception.Message)" }
                     try { $receipt.schema_after = (Get-MngMigrationState $config.DataDir).current_revisions }
                     catch { $receipt.schema_after = $null }
@@ -1437,6 +1492,7 @@ function Invoke-MngActivation($Receipt, $Config, $Bundle, $PreviousListener, [sw
     $Receipt.last_verified_sha = $Receipt.target_sha
     $Receipt.result = 'verified'
     Set-MngStage $Receipt 'complete' "Verified checkout, schema, static assets and running service for $($Receipt.target_sha)."
+    Start-MngPortal
 }
 
 function Open-App {
@@ -1456,7 +1512,7 @@ function Show-Help {
     Write-Host '    mng update      fetch and approve canonical origin/main; deploy and verify that exact SHA'
     Write-Host '    mng update -Force   bypass CI only (also accepted by deploy)'
     Write-Host '    mng rollback    after a failed migration: restore its database copy and the previous version'
-    Write-Host '    mng logs        app logs; -Source app|stdout|stderr|events, -Level, -Since, -Tail, -Follow'
+    Write-Host '    mng logs        app logs; -Source app|stdout|stderr|events|portal, -Level, -Since, -Tail, -Follow'
     Write-Host '    mng warnings / errors   shortcuts for app warnings and errors; -Stderr selects raw service stderr'
     Write-Host '  start/stop/restart/deploy/update/rollback require an administrator; interactive shells can use UAC.' -ForegroundColor Gray
     Write-Host '  HTTPS fetches use MNG_GIT_USERNAME and MNG_GIT_TOKEN from .env.' -ForegroundColor Gray

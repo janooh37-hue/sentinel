@@ -161,11 +161,17 @@ def _post_message(url: str, payload: dict[str, object]) -> httpx.Response | Send
     return SendResult(ok=False, error=last_err, not_taken=True)
 
 
-def send_to_chat(chat_id: str, text: str, mentions: list[str] | None = None) -> SendResult:
+def send_to_chat(
+    chat_id: str, text: str, mentions: list[str] | None = None, *, session: str = ""
+) -> SendResult:
     """Send free-form text to any WhatsApp chat id (person @c.us or group @g.us)."""
     cfg = get_settings()
     url = f"{_base()}/api/sendText"
-    payload: dict[str, object] = {"session": cfg.openwa_session, "chatId": chat_id, "text": text}
+    payload: dict[str, object] = {
+        "session": session or cfg.openwa_session,
+        "chatId": chat_id,
+        "text": text,
+    }
     if mentions:
         payload["mentions"] = mentions
     resp = _post_message(url, payload)
@@ -188,8 +194,8 @@ def send_to_chat(chat_id: str, text: str, mentions: list[str] | None = None) -> 
     )
 
 
-def send(phone: str, text: str) -> SendResult:
-    return send_to_chat(_chat_id(phone), text)
+def send(phone: str, text: str, *, session: str = "") -> SendResult:
+    return send_to_chat(_chat_id(phone), text, session=session)
 
 
 def list_groups() -> list[Group]:
@@ -259,7 +265,7 @@ def send_file(
     )
 
 
-def is_registered(phone: str) -> bool | None:
+def is_registered(phone: str, *, session: str = "") -> bool | None:
     """True/False if the gateway can tell us; None when unknown (endpoint error)."""
     cfg = get_settings()
     url = f"{_base()}/api/contacts/check-exists"
@@ -268,7 +274,10 @@ def is_registered(phone: str) -> bool | None:
             resp = c.get(
                 url,
                 headers=_headers(),
-                params={"phone": phone.removeprefix("+"), "session": cfg.openwa_session},
+                params={
+                    "phone": phone.removeprefix("+"),
+                    "session": session or cfg.openwa_session,
+                },
             )
     except httpx.HTTPError as e:
         log.warning("openwa: is_registered transport error: %s", e)
@@ -562,9 +571,9 @@ def fetch_qr() -> str | None:
     return f"data:{ctype};base64," + base64.b64encode(resp.content).decode("ascii")
 
 
-def health() -> bool:
+def health(session: str = "") -> bool:
     cfg = get_settings()
-    url = f"{_base()}/api/sessions/{cfg.openwa_session}"
+    url = f"{_base()}/api/sessions/{session or cfg.openwa_session}"
     try:
         with _client() as c:
             resp = c.get(url, headers=_headers())
