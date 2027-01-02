@@ -30,6 +30,7 @@ import {
   type ActivitySection,
 } from '../statementModel'
 import { ActivityPaper } from './ActivityPaper'
+import { NotFoundPage } from '@/pages/NotFoundPage'
 import { PageError } from '@/pages/PageError'
 import { nothingToShow } from '@/lib/keptRead'
 import { PrintSetupShell, SetupNotice } from './PrintSetupShell'
@@ -101,6 +102,7 @@ export function ActivityPrintPage(): React.JSX.Element {
   const paperT = i18n.getFixedT(settings.lang)
   usePrintFilename(`${paperT('statementPrint.paper.activityTitle')} ${id} ${settings.to}`)
 
+  if (statement.unavailable) return <NotFoundPage />
   if (nothingToShow(employee)) return <PageError error={employee.error} retry={employee.refetch} />
 
   const range = (from: string | null, to: string, lang: string): string =>
@@ -215,7 +217,7 @@ export function ActivityPrintPage(): React.JSX.Element {
             </Button>
           }
         >
-          {statement.unavailable ? t('common.forbidden') : t('statementPrint.loadFailed')}
+          {t('statementPrint.loadFailed')}
         </SetupNotice>
       )}
       {employee.isError && (

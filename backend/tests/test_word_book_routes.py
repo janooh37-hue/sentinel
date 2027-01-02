@@ -287,6 +287,8 @@ def test_a_temporary_grant_does_not_erase_a_denied_author(api_db):
     row.expires_at = utcnow() - timedelta(minutes=1)
     perm_service.commit_overrides(api_db, user.id)
     assert not book_service.may_author(api_db, user)
+    # The permissions page says so at once, not only after the sweep.
+    assert perm_service.get_user_overrides(api_db, user.id)["books.author"] == "deny"
     perm_service.sweep_expired_grants(api_db)
     assert not book_service.may_author(api_db, user)
 
