@@ -432,7 +432,7 @@ def create_app() -> FastAPI:
             candidate = (STATIC_DIR / full_path).resolve()
             if (
                 candidate.is_relative_to(STATIC_DIR.resolve())
-                and candidate.suffix.lower() != ".map"
+                and ".map" not in candidate.name.lower()
                 and candidate.is_file()
             ):
                 headers = _NO_CACHE if candidate.name in _ALWAYS_REVALIDATE else None

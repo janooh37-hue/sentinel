@@ -41,6 +41,8 @@ export default defineConfig({
       },
     },
   },
+  // Workers are built apart from the pages and need the rule below repeated.
+  worker: { rollupOptions: { output: { sourcemapExcludeSources: true } } },
   build: {
     outDir: 'dist',
     emptyOutDir: true,

@@ -13,7 +13,9 @@ from pathlib import Path
 
 ASSETS_DIR = Path(__file__).resolve().parents[1] / "static" / "assets"
 
-_FRAME = re.compile(r"(?:https?://[^\s/()@]+)?/assets/([\w.-]+\.js):(\d{1,7}):(\d{1,7})", re.ASCII)
+_FRAME = re.compile(
+    r"(?:https?://[^\s/()@]+)?/assets/([\w.-]+-[\w-]{8}\.js):(\d{1,7}):(\d{1,7})", re.ASCII
+)
 #: A browser writes the stack, so bound the work one report can ask for.
 _MAX_FRAMES = 30
 _MAX_CHUNKS = 8

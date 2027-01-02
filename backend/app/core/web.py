@@ -91,7 +91,9 @@ class ImmutableStaticFiles(StaticFiles):
     """
 
     async def get_response(self, path: str, scope: Scope) -> Response:
-        if path.lower().endswith(".map"):  # Source maps are for core/source_maps.py only.
+        # Source maps are for core/source_maps.py only. Windows also opens the file
+        # as ``x.js.map.`` or ``x.js.map::$DATA``, so look for the suffix anywhere.
+        if ".map" in path.lower():
             return PlainTextResponse("Not Found", status_code=404)
         response = await super().get_response(path, scope)
         if response.status_code == 200:

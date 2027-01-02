@@ -10,6 +10,7 @@ const capabilityState = vi.hoisted(() => ({
   revision: 0,
   listeners: new Set<() => void>(),
 }))
+const booksPage = vi.hoisted(() => ({ broken: false }))
 const sessionState = vi.hoisted(() => ({ scoped_role: null as 'inmate_reporter' | 'fleet_reporter' | null }))
 
 vi.mock('@/lib/useCapabilities', () => ({
@@ -129,7 +130,10 @@ vi.mock('@/lib/routeLoaders', async () => {
   loadCompanyStatsPage: () => Promise.resolve({ default: () => <div>company-stats-page</div> }),
   loadDebugConsolePage: () => Promise.resolve({ default: () => <div>debug-console-page</div> }),
   loadBookRecordPage: () => Promise.resolve({ default: () => <div>book-record-page</div> }),
-  loadBooksPage: () => Promise.resolve({ default: () => <div>books-page</div> }),
+  loadBooksPage: () => Promise.resolve({ default: () => {
+    if (booksPage.broken) throw new Error('synthetic page crash')
+    return <div>books-page</div>
+  } }),
   loadDashboardPage: () => Promise.resolve({ default: () => <div>dashboard-page</div> }),
   loadDutyLocationsPage: () => Promise.resolve({ default: () => <div>duty-page</div> }),
   loadFridayDutyPage: () => Promise.resolve({ default: () => <div>friday-duty-page</div> }),
@@ -181,6 +185,7 @@ vi.mock('@/lib/routeLoaders', async () => {
 
 import App from './App'
 import { api } from '@/lib/api'
+import i18n from '@/lib/i18n'
 import { useNotificationStream } from '@/hooks/useNotificationStream'
 import { holder, handing, safeOne } from '@/pages/assets/armory/armoryFixtures'
 
@@ -241,6 +246,7 @@ beforeEach(() => {
   capabilityState.allowed = new Set()
   capabilityState.isLoading = false
   sessionState.scoped_role = null
+  booksPage.broken = false
   vi.mocked(api.requestPermission).mockClear()
   vi.mocked(useNotificationStream).mockClear()
   vi.mocked(api.listArmorySafes).mockReset().mockResolvedValue([])
@@ -249,6 +255,19 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   window.history.pushState({}, '', '/')
+})
+
+it('shows and reports the app crash screen when a page crashes, not the router one', async () => {
+  const printed = vi.spyOn(console, 'error').mockImplementation(() => {})
+  booksPage.broken = true
+  capabilityState.allowed = new Set(['books.view'])
+  window.history.pushState({}, '', '/books')
+  render(<App />)
+
+  expect(await screen.findByRole('button', { name: i18n.t('errors.boundary.reload') })).toBeVisible()
+  expect(screen.queryByText(/Unexpected Application Error/)).not.toBeInTheDocument()
+  expect(api.postCrashReport).toHaveBeenCalledWith(expect.objectContaining({ message: 'synthetic page crash' }))
+  printed.mockRestore()
 })
 
 describe('App route capability gates', () => {
