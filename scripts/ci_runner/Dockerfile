@@ -12,7 +12,7 @@ ENV DEBIAN_FRONTEND=noninteractive
 RUN echo "runner ${RUNNER_VERSION:?}" \
  && apt-get update \
  && apt-get install -y --no-install-recommends \
-      ca-certificates curl git jq lsb-release sudo tzdata unzip xz-utils zip zstd \
+      ca-certificates curl git jq lsb-release python3 sudo tzdata unzip xz-utils zip zstd \
       libbz2-1.0 libffi8 libgdbm6t64 libicu74 liblzma5 libncursesw6 libreadline8t64 \
       libsqlite3-0 libssl3t64 libuuid1 zlib1g \
  && rm -rf /var/lib/apt/lists/* \

@@ -30,7 +30,7 @@ jobs:
       - run: |
           for pass in 1 2; do
             if [ "$pass$KIND" = 2python ]; then break; fi
-            docker run --rm --init --cpus 4 --memory 6g --memory-swap 6g --shm-size 3g --pids-limit 4096 \
+            docker run --rm --init --cpus 4 --memory 6g --memory-swap 6g --tmpfs /dev/shm:exec,nosuid,nodev,size=3g,mode=1777 --pids-limit 4096 \
               --env PYTEST_XDIST_AUTO_NUM_WORKERS=4 --env KIND --env SHARDS --env GH="$GH_TOKEN" \
               --volume sentinel-ci-cache:/home/runner/.cache --volume "$PWD:/src:ro" sentinel-ci-runner bash /src/trial/inside.sh
           done
