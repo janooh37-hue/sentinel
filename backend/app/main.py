@@ -73,7 +73,7 @@ from app.api.v1 import training as training_v1
 from app.api.v1 import uniform as uniform_v1
 from app.api.v1 import vehicles as vehicles_v1
 from app.config import get_settings
-from app.core.web import BodySizeLimitMiddleware, ImmutableStaticFiles
+from app.core.web import BodySizeLimitMiddleware, ImmutableStaticFiles, RequestGuardMiddleware
 from app.logging import configure_logging
 from app.services import _certificate_executor, scheduler_service, vehicle_evg_jobs
 
@@ -315,6 +315,7 @@ def create_app() -> FastAPI:
     # Ring buffer of recent /api request timings for the admin debug console.
     app.add_middleware(debug_v1.RecentRequestsMiddleware)
     app.add_middleware(RequestTimingMiddleware)
+    app.add_middleware(RequestGuardMiddleware, allow_single_range=True)
     app.add_middleware(SecurityHeadersMiddleware, secure_cookies=settings.secure_cookies)
 
     # Baseline authentication: every data router requires a valid session.

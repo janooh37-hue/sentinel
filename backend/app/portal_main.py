@@ -21,7 +21,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from app.api.errors import install_handlers
 from app.api.v1 import portal
 from app.config import get_settings
-from app.core.web import BodySizeLimitMiddleware, ImmutableStaticFiles
+from app.core.web import BodySizeLimitMiddleware, ImmutableStaticFiles, RequestGuardMiddleware
 from app.db import session as session_mod
 from app.db.portal_schema import verify_portal_trigger
 
@@ -41,13 +41,7 @@ _HEADERS = {
 
 
 class _OnlyThisAddress:
-    """Answer for the page's own address alone, and add the security headers.
-
-    Two requests never reach the file routes. On Windows a backslash in an asset path
-    can name another computer, which Starlette would contact before refusing it. And this
-    Starlette parses a long ``Range`` header slowly enough to hold up every visitor; the
-    page never asks for part of a file.
-    """
+    """Answer for the page's own address alone, and add the security headers."""
 
     def __init__(self, app: ASGIApp, host: str) -> None:
         self.app = app
@@ -57,14 +51,9 @@ class _OnlyThisAddress:
         if scope["type"] == "lifespan":
             await self.app(scope, receive, send)
             return
-        if (
-            scope["type"] != "http"
-            or Headers(scope=scope).get("host", "").lower() != self.host
-            or "\\" in scope["path"]
-        ):
+        if scope["type"] != "http" or Headers(scope=scope).get("host", "").lower() != self.host:
             await PlainTextResponse("Not found", status_code=404)(scope, receive, send)
             return
-        scope["headers"] = [header for header in scope["headers"] if header[0] != b"range"]
 
         async def with_headers(message: Message) -> None:
             if message["type"] == "http.response.start":
@@ -107,6 +96,7 @@ def create_portal_app() -> FastAPI:
 
     # Two papers of the largest size, for a salary transfer.
     app.add_middleware(BodySizeLimitMiddleware, max_bytes=22 * 1024 * 1024)
+    app.add_middleware(RequestGuardMiddleware, allow_single_range=False)
     app.add_middleware(_OnlyThisAddress, host=host)
     return app
 

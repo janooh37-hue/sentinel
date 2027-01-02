@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from unittest.mock import patch
+from urllib.parse import quote
 
 import pytest
 from fastapi.testclient import TestClient
@@ -405,6 +406,21 @@ def test_dav_rechecks_current_mutation_capability(
         204 if method == "PUT" else 200
     )
     assert path.read_bytes() == (b"PK-authorized" if method == "PUT" else b"PK-before-revocation")
+
+
+def test_dav_arabic_spaced_and_percent_names_stay_editable(
+    client: TestClient, api_db: Session, tmp_path
+):
+    name = "عقد الإيجار 50% .docx"
+    p = tmp_path / name
+    p.write_bytes(b"PK-original")
+    _make_session(api_db, working_path=str(p), token="tok_names")
+    url = f"/dav/tok_names/{quote(name, safe='')}"
+
+    assert client.get(url).content == b"PK-original"
+    assert client.put(url, content=b"PK-edited").status_code == 204
+    assert p.read_bytes() == b"PK-edited"
+    assert client.request("PROPFIND", url).status_code == 207
 
 
 @pytest.mark.parametrize("state", ["none", "returned"])
