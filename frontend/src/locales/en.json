@@ -5726,6 +5726,7 @@
       "messageRange": "Messages {{first}}–{{last}}"
     },
     "folders": {
+      "section": "Settings",
       "postFolders": "Department folders",
       "clearFolder": "Clear folder filter",
       "noDepartments": "No department folders are available.",
@@ -6230,7 +6231,14 @@
       },
       "title": "Messages",
       "books": "Book folders",
-      "write": "Compose",
+      "create": {
+        "label": "Create new",
+        "short": "New",
+        "message": "New message",
+        "messageHint": "Write to colleagues and attach files or a book.",
+        "bookHint": "An official letter, written in Word.",
+        "reportHint": "An incident or duty report, written in Word."
+      },
       "writeWithBook": "Message with book",
       "inbox": "Inbox",
       "drafts": "Drafts",
@@ -6258,7 +6266,6 @@
         "drafts": "No saved drafts",
         "results": "No matching messages"
       },
-      "hint": "Use Compose to send a message, share a book or attach a file with your team.",
       "searchHint": "Try a name, a file name, a book reference or a send reference.",
       "prev": "Previous page",
       "next": "Next page",

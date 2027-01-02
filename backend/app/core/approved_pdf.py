@@ -86,9 +86,18 @@ def _open_pdf(data: bytes) -> pymupdf.Document:
         doc = pymupdf.open(stream=data, filetype="pdf")
     except (pymupdf.EmptyFileError, pymupdf.FileDataError, RuntimeError) as exc:
         raise ApprovedPdfError("Upload a valid PDF, PNG or JPEG") from exc
-    if doc.needs_pass or doc.page_count < 1:
-        doc.close()
-        raise ApprovedPdfError("Upload a readable PDF with at least one page")
+    unreadable = "Upload a readable PDF with at least one page"
+    readable = False
+    try:
+        # MuPDF opens lazily: a broken page tree only raises once pages are counted.
+        readable = not doc.needs_pass and doc.page_count > 0
+    except RuntimeError as exc:
+        raise ApprovedPdfError(unreadable) from exc
+    finally:
+        if not readable:
+            doc.close()
+    if not readable:
+        raise ApprovedPdfError(unreadable)
     return doc
 
 

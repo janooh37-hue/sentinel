@@ -9,7 +9,7 @@ import { bidi } from '@/lib/bidi'
 import { useAuth } from '@/lib/authContext'
 import { toast } from '@/lib/toast'
 import { toastFolderError } from '../useBookFolders'
-import { FOLDERS, folderApi, folderSelect, folderTree, invalidateFolderData } from './folderApi'
+import { FOLDERS, folderApi, folderSelect, folderTree, invalidateFolderData, useFolderRules } from './folderApi'
 import type { FolderCondition, FolderKind, FolderNode, FolderRule, RuleWrite } from './folderApi'
 
 type Workspace = { department: string | null; label?: string; folders: FolderNode[] }
@@ -36,17 +36,11 @@ function toggle<T>(items: T[], item: T): T[] {
 
 export function FolderRules({ kind, workspaces }: { kind: FolderKind; workspaces: Workspace[] }): React.JSX.Element | null {
   const { t, i18n } = useTranslation()
-  const { user } = useAuth()
   const qc = useQueryClient()
   const [open, setOpen] = useState(false)
   const [screen, setScreen] = useState<Screen>(LIST)
   const [busy, setBusy] = useState(false)
-  const rules = useQuery({
-    queryKey: ['ld-folders', kind, 'rules', user?.id],
-    queryFn: ({ signal }) => folderApi.rules(kind, signal),
-    enabled: user != null,
-    refetchInterval: 30_000,
-  })
+  const rules = useFolderRules(kind)
   const items = rules.data ?? []
   const unread = items.filter((rule) => rule.notice_unread).length
   const canCreate = workspaces.some((workspace) => workspace.folders.length > 0)

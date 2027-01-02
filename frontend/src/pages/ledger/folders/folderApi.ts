@@ -93,3 +93,13 @@ export function invalidateFolderData(qc: QueryClient, kind: FolderKind): void {
     void qc.invalidateQueries({ queryKey: ['book-post'] })
   }
 }
+
+export function useFolderRules(kind: FolderKind, enabled = true) {
+  const { user } = useAuth()
+  return useQuery({
+    queryKey: ['ld-folders', kind, 'rules', user?.id],
+    queryFn: ({ signal }) => folderApi.rules(kind, signal),
+    enabled: enabled && user != null,
+    refetchInterval: 30_000,
+  })
+}

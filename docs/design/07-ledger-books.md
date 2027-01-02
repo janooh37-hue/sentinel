@@ -11,11 +11,20 @@
   Completed, Archived, Shared work). There is no separate queue for Records or for sends that
   predate the desk. A direct Record send has no department, so it stays with the reader's
   primary one. Former `?scope=` and `?workspace=records` links redirect to the matching box.
+- **Create new** (`CreateMenu`) is the desk's only create button: a 44px navy pill on
+  the rail tokens, with a list of New message, New book and New report. It lists only what the
+  person may create; with one kind, the button is that action. Phones show the short label.
 - **Status is shared.** Opened, done and archived are the same in the Ledger and in Records.
   Work addressed to a whole department is the exception: its handler completes it.
 - **Row.** Person and date; subject; then purpose mark and reference. A Record send shows the
   Record's own reference. Its sender also sees opened and done counts (`Eye`, `CheckCheck`).
-- **Record folders** (personal and team) sit in the rail under the department folders and list
+- **Rail order.** Inbox, Direct Messages, Requires my review, Sent and Drafts come first, then a
+  line, then Completed, Archived and Shared work. Folders and filing rules wait at the foot under
+  **Settings** (`RailFolders`), closed until the person opens it and remembered per account
+  on that device. Following a folder link or dragging a row opens it; an unread rule notice shows
+  on the closed row. The department switch stays in sight for a
+  person with more than one department, because the boxes show one at a time.
+- **Record folders** (personal and team) sit under the department folders and list
   Records in the same column. Opening one shows the correspondence that sent it, or a dossier
   when it was never sent.
 - **Purpose mark** (`PurposeMark`): bare lucide glyph (`h-4 w-4`, stroke 1.8) +
