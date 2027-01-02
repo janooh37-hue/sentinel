@@ -17,11 +17,14 @@ recommends self-hosted runners only for private repositories.
 ## Decision
 
 - Deploys stay manual. A person runs `mng update` on `GSSGIT`, directly or
-  through the `deploy` skill. There is no runner of any kind on `GSSGIT`, no
-  self-hosted runner elsewhere, and no deploy credential in GitHub.
+  through the `deploy` skill. There is no runner of any kind on `GSSGIT` and no
+  deploy credential in GitHub. A test-only runner on the owner's desktop is
+  allowed while the repository is private
+  ([ADR 0014](0014-private-repository-runs-ci-on-the-owners-desktop.md)).
 - `mng update` pins the freshly fetched canonical `origin/main` SHA. It
-  uses the public GitHub API without a token to approve that exact SHA before
-  changing the checkout. The canonical `checks.yml` run for the push to
+  asks the GitHub API to approve that exact SHA before changing the checkout,
+  without a token while the repository is public and with a read-only token when
+  it is private. The canonical `checks.yml` run for the push to
   `main` must complete successfully, and every required context from the
   installed committed main ruleset must succeed under GitHub Actions in that
   run's check suite. A partial rerun may reuse unaffected jobs; only the
@@ -59,7 +62,8 @@ recommends self-hosted runners only for private repositories.
   the checkout or its reflog.
 - A person starts every deploy and every database restore. `mng` may return to
   the previous version by itself only when no migration has started.
-- The approval check needs no GitHub credential; Git transport authentication,
-  if configured, is independent.
+- The approval check needs no GitHub credential while the repository is public.
+  When it is private, `MNG_GIT_TOKEN` needs Actions: Read, and the run's own job
+  list is the proof of source: fine-grained tokens cannot read check runs.
 - Undoing this decision means revisiting the public-repository risk above, not
   just installing a runner.

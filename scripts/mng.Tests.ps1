@@ -516,6 +516,7 @@ Describe 'mng canonical release and recovery' {
         $script:gateTarget = (& git -C $seedRoot rev-parse HEAD).Trim()
         $script:gateRepo = $repoRoot
         $script:gateSeed = $seedRoot
+        $script:readToken = $null # Set when the repository is private.
         $script:run = [pscustomobject]@{
             id = 42; name = 'checks'; path = '.github/workflows/checks.yml'; workflow_id = 379282472
             event = 'push'; head_branch = 'main'; head_sha = $script:gateTarget
@@ -550,7 +551,11 @@ Describe 'mng canonical release and recovery' {
 
         Mock Assert-CanonicalOrigin {} # Only transport changes; real Git still fetches a bare repo.
         Mock Invoke-RestMethod {
-            if ($script:apiDown -or $Headers.Authorization -or $Credential) { throw 'GitHub unavailable' }
+            if ($script:apiDown -or $Credential) { throw 'GitHub unavailable' }
+            if ($script:readToken) {
+                # GitHub hides a private repository, and its check runs even from this token.
+                if ($Headers.Authorization -cne "Bearer $($script:readToken)" -or $Uri -match '/check-runs/') { throw '404' }
+            } elseif ($Headers.Authorization) { throw 'A public repository needs no token' }
             switch -Regex ([string]$Uri) {
                 "/actions/workflows/379282472/runs\?head_sha=$($script:gateTarget)&branch=main&event=push&" {
                     return [pscustomobject]@{ total_count = 1; workflow_runs = @($script:run) }
@@ -707,6 +712,39 @@ Describe 'mng canonical release and recovery' {
         $script:gateError | Should Match $Reason
         Get-GateHead | Should Be $script:gateBefore
         (Test-Path -LiteralPath $script:ReceiptPath) | Should Be $false
+    }
+
+    Context 'when the repository is private' {
+        BeforeEach {
+            $script:readToken = 'sentinel-read-token-' + [Guid]::NewGuid().ToString('N')
+            $script:run.repository.private = $true
+            Set-Content -LiteralPath (Join-Path $script:gateRepo '.env') -Value "MNG_GIT_TOKEN=$($script:readToken)"
+        }
+
+        It 'approves a green push run with the token from .env and never records the token' {
+            $output = Invoke-GateUpdate
+            $script:gateError | Should BeNullOrEmpty
+            Get-GateHead | Should Be $script:gateTarget
+            $output | Should Match 'run 42, attempt 2'
+            $output + (Get-Content -LiteralPath $script:ReceiptPath -Raw) | Should Not Match $script:readToken
+        }
+
+        It 'still refuses a required job that did not succeed' {
+            $script:jobs[0].conclusion = 'skipped'
+            Invoke-GateUpdate | Out-Null
+            $script:gateError | Should Match 'backend-static has not succeeded'
+            Get-GateHead | Should Be $script:gateBefore
+        }
+
+        It 'fails without moving HEAD and names the access when the token is missing or refused' {
+            foreach ($line in 'OTHER=1', 'MNG_GIT_TOKEN=expired') {
+                Set-Content -LiteralPath (Join-Path $script:gateRepo '.env') -Value $line
+                Invoke-GateUpdate | Out-Null
+                $script:gateError | Should Match 'MNG_GIT_TOKEN in \.env needs Actions: Read'
+                $script:gateError | Should Not Match 'expired'
+                Get-GateHead | Should Be $script:gateBefore
+            }
+        }
     }
 
     It 'records a CI-only Force decision but still refuses dirty tracked paths' {

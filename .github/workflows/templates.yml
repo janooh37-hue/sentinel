@@ -16,7 +16,7 @@ permissions:
 
 jobs:
   templates:
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.repository.private && vars.CI_RUNNER || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
       - run: python3 scripts/check_templates.py

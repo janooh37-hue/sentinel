@@ -15,9 +15,13 @@ concurrency:
 permissions:
   contents: read
 
+# Public: GitHub's machines, free. Private: the CI_RUNNER variable sends the Linux jobs to
+# the owner's own computer (docs/ci-runner.md); without it they use paid GitHub minutes. A
+# public repository ignores the variable: a stranger's pull request must not reach that computer.
+# The time limits free a stuck runner: there are few of them on one computer.
 jobs:
   scope:
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.repository.private && vars.CI_RUNNER || 'ubuntu-latest' }}
     outputs:
       windows: ${{ steps.plan.outputs.windows }}
       browser: ${{ steps.plan.outputs.frontend == 'true' || steps.plan.outputs.backend == 'full' }}
@@ -26,10 +30,14 @@ jobs:
         with:
           fetch-depth: 2
       - id: plan
+        env:
+          # Windows stays on GitHub's machines. In a private repository they cost money.
+          WINDOWS_IF_CHANGED: ${{ github.event.repository.private }}
         run: python3 scripts/ci_scope.py
 
   backend-static:
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.repository.private && vars.CI_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
@@ -92,7 +100,8 @@ jobs:
   # Arm: free for public repositories like x64, with four full cores instead of four threads
   # on two. The static jobs stay on x64, where one busy core is faster.
   backend-tests-shard:
-    runs-on: ubuntu-24.04-arm
+    runs-on: ${{ github.event.repository.private && vars.CI_RUNNER || 'ubuntu-24.04-arm' }}
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -136,7 +145,7 @@ jobs:
   backend-tests:
     if: always()
     needs: backend-tests-shard
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.repository.private && vars.CI_RUNNER || 'ubuntu-latest' }}
     steps:
       - name: Require every shard
         run: test "${{ needs.backend-tests-shard.result }}" = success
@@ -144,7 +153,8 @@ jobs:
   # The deploy runs `tsc -b && vite build`; type-check here so a broken
   # frontend fails the PR instead of aborting `mng deploy`.
   frontend-static:
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.repository.private && vars.CI_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: frontend
@@ -156,7 +166,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
-          cache: pnpm
+          cache: ${{ runner.environment == 'github-hosted' && 'pnpm' || '' }} # own runners keep the store
           cache-dependency-path: frontend/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
       - name: tsc
@@ -189,7 +199,8 @@ jobs:
 
   # Let Vitest partition discovery, so new files are covered without a path list.
   frontend-tests-shard:
-    runs-on: ubuntu-24.04-arm
+    runs-on: ${{ github.event.repository.private && vars.CI_RUNNER || 'ubuntu-24.04-arm' }}
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -212,7 +223,7 @@ jobs:
         if: steps.plan.outputs.frontend == 'true'
         with:
           node-version: "24"
-          cache: pnpm
+          cache: ${{ runner.environment == 'github-hosted' && 'pnpm' || '' }} # own runners keep the store
           cache-dependency-path: frontend/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
         if: steps.plan.outputs.frontend == 'true'
@@ -224,7 +235,7 @@ jobs:
   frontend-tests:
     if: always()
     needs: frontend-tests-shard
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.repository.private && vars.CI_RUNNER || 'ubuntu-latest' }}
     steps:
       - name: Require every shard
         run: test "${{ needs.frontend-tests-shard.result }}" = success
@@ -235,7 +246,7 @@ jobs:
   e2e-smoke:
     needs: scope
     if: needs.scope.outputs.browser == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ${{ github.event.repository.private && vars.CI_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 10
     defaults:
       run:
@@ -257,10 +268,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
-          cache: pnpm
+          cache: ${{ runner.environment == 'github-hosted' && 'pnpm' || '' }} # own runners keep the store
           cache-dependency-path: frontend/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
       - uses: actions/cache@v4
+        if: runner.environment == 'github-hosted'
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ hashFiles('frontend/pnpm-lock.yaml') }}
@@ -282,7 +294,7 @@ jobs:
   api-contract:
     needs: [backend-static, frontend-static]
     if: always()
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.repository.private && vars.CI_RUNNER || 'ubuntu-latest' }}
     steps:
       - run: test "${{ needs.backend-static.result }}:${{ needs.frontend-static.result }}" = success:success
 

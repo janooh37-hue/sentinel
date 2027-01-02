@@ -359,7 +359,7 @@ function Get-UpdateGitAuthentication([string] $remoteUrl) {
     if ([string]::IsNullOrWhiteSpace($username) -or [string]::IsNullOrWhiteSpace($token)) {
         $message = 'Private repository authentication is not configured. Set MNG_GIT_USERNAME and '
         $message += 'MNG_GIT_TOKEN in {0} (copy .env.example to .env), using a GitHub PAT with ' -f $envFile
-        $message += 'Contents: Read access. The credential values are never printed.'
+        $message += 'Contents: Read and Actions: Read access. The credential values are never printed.'
         throw $message
     }
     return [pscustomobject]@{ Username = $username; Token = $token }
@@ -884,9 +884,19 @@ function Invoke-SmokeCheck {
 
 function Get-MngGitHub([string] $Path) {
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
-    Invoke-RestMethod -Uri "https://api.github.com/repos/$GitHubRepo/$Path" -Headers @{
-        Accept = 'application/vnd.github+json'
-    } -UserAgent 'sentinel-mng' -TimeoutSec 10 -MaximumRedirection 0 -UseBasicParsing
+    $request = @{
+        Uri = "https://api.github.com/repos/$GitHubRepo/$Path"
+        Headers = @{ Accept = 'application/vnd.github+json' }
+        UserAgent = 'sentinel-mng'; TimeoutSec = 10; MaximumRedirection = 0; UseBasicParsing = $true
+    }
+    try { return Invoke-RestMethod @request } catch {
+        # A public repository answers without a token, so an expired one cannot block a
+        # release. A private repository answers 404 until it gets one with Actions: Read.
+        $token = Get-DotEnvValue (Read-DotEnv (Join-Path $Root '.env')) 'MNG_GIT_TOKEN'
+        if ([string]::IsNullOrWhiteSpace($token)) { throw }
+        $request.Headers.Authorization = "Bearer $token"
+    }
+    return Invoke-RestMethod @request
 }
 
 function Get-MngRequiredChecks([string] $Before) {
@@ -921,7 +931,11 @@ function Assert-CommitGreen([string] $Commit, [string] $Before, [switch] $Force)
     $workflow = 379282472 # .github/workflows/checks.yml in the canonical repository
     try {
         $runs = Get-MngGitHub "actions/workflows/$workflow/runs?head_sha=$Commit&branch=main&event=push&per_page=100"
-    } catch { throw "${prefix}: GitHub could not report a canonical push workflow." }
+    } catch {
+        $message = "${prefix}: GitHub could not report a canonical push workflow."
+        $message += ' If the repository is private, MNG_GIT_TOKEN in .env needs Actions: Read access.'
+        throw $message
+    }
     $runsList = @($runs.workflow_runs | Where-Object { $_ })
     if ($runs.total_count -ne 1 -or $runsList.Count -ne 1) {
         throw "${prefix}: expected exactly one canonical checks push run."
@@ -972,6 +986,10 @@ function Assert-CommitGreen([string] $Commit, [string] $Before, [switch] $Force)
         if ($job.status -cne 'completed' -or $job.conclusion -cne 'success') {
             throw "${prefix}: required job $name has not succeeded."
         }
+        # The job list of this run holds only GitHub Actions jobs. On a public repository the
+        # check run confirms that. On a private one it cannot be read: fine-grained tokens have
+        # no Checks permission, and a classic token could write to every repository.
+        if ($run.repository.private -eq $true) { continue }
         try { $result = Get-MngGitHub "check-runs/$checkRunId" }
         catch { throw "${prefix}: GitHub could not identify the source for required job $name." }
         if ([string]$result.id -cne $checkRunId -or $result.name -cne $name -or $result.head_sha -cne $Commit -or
