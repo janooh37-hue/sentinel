@@ -18,6 +18,7 @@ from app import __version__
 from app.api.deps import get_current_user, require_capability
 from app.api.errors import AppError
 from app.config import get_settings
+from app.core import source_maps
 from app.db.models import User
 from app.db.session import get_db
 from app.schemas.crash import CrashReportPayload
@@ -123,11 +124,18 @@ class CrashReportResponse(BaseModel):
 @router.post("/crash-report", response_model=CrashReportResponse, status_code=201)
 def post_crash_report(
     body: CrashReportPayload,
-    _user: Annotated[User, Depends(get_current_user)],
+    user: Annotated[User, Depends(get_current_user)],
 ) -> CrashReportResponse:
     """Accept a frontend crash report, bundle it with log tail and system info."""
     settings = get_settings()
     zip_path = crash_service.record_crash(body, settings)
+    # The zip alone is invisible: the Debug console and its alerts read the log.
+    stack, at = source_maps.translate(body.stack or "")
+    logging.getLogger("client").error(
+        "browser crash: %s",
+        body.message,
+        extra={"stack": stack, "user_id": user.id, "at": at, "report_id": zip_path.stem},
+    )
     return CrashReportResponse(report_id=zip_path.stem, path=str(zip_path))
 
 

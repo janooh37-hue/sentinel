@@ -807,7 +807,7 @@ function Publish-Frontend($Bundle, [string] $Source = $DistDir) {
         $assets = Join-Path $StaticDir 'assets'
         foreach ($file in Get-ChildItem -LiteralPath $assets -File -Recurse) {
             $relative = $file.FullName.Substring($StaticDir.Length + 1).Replace('\', '/')
-            if ($file.Name -match '-[A-Za-z0-9_-]{8,}\.[A-Za-z0-9]+$' -and -not $keep.ContainsKey($relative)) {
+            if ($file.Name -match '-[A-Za-z0-9_-]{8,}\.[A-Za-z0-9]+(?:\.map)?$' -and -not $keep.ContainsKey($relative)) {
                 Remove-Item -LiteralPath $file.FullName -ErrorAction Continue
             }
         }

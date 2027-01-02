@@ -91,6 +91,8 @@ class ImmutableStaticFiles(StaticFiles):
     """
 
     async def get_response(self, path: str, scope: Scope) -> Response:
+        if path.lower().endswith(".map"):  # Source maps are for core/source_maps.py only.
+            return PlainTextResponse("Not Found", status_code=404)
         response = await super().get_response(path, scope)
         if response.status_code == 200:
             response.headers["Cache-Control"] = "public, max-age=31536000, immutable"

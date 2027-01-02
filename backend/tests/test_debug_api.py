@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.api.deps import get_current_user
 from app.api.v1 import debug
+from app.core import source_maps
 from app.db import session as session_mod
 from app.db.models import Base, User
 from app.db.session import attach_sqlite_pragmas, get_db
@@ -104,6 +105,91 @@ def test_client_error_lands_in_issues_and_prompt(api_db, logfile):
         "/api/v1/debug/prompt", json={"issue_id": issue["id"], "note": "only on mobile"}
     ).json()
     assert "x is undefined" in prompt["prompt"] and "only on mobile" in prompt["prompt"]
+
+
+def _records(send) -> list[logging.LogRecord]:
+    seen: list[logging.LogRecord] = []
+    handler = logging.Handler()
+    handler.emit = seen.append  # type: ignore[method-assign]
+    logging.getLogger("client").addHandler(handler)
+    try:
+        send()
+    finally:
+        logging.getLogger("client").removeHandler(handler)
+    return seen
+
+
+@pytest.fixture()
+def assets(monkeypatch, tmp_path):
+    # Columns 1-4: a library, line 1. Columns 5-9: src/pages/A.tsx, line 7. From 10: nothing.
+    (tmp_path / "a-12345678.js.map").write_text(
+        json.dumps(
+            {
+                "version": 3,
+                "names": [],
+                "sources": ["../../node_modules/.pnpm/r@1/node_modules/r/r.js", "../../src/A.tsx"],
+                "mappings": "AAAA,ICMA,K",
+            }
+        )
+    )
+    monkeypatch.setattr(source_maps, "ASSETS_DIR", tmp_path)
+    return tmp_path
+
+
+def test_stack_is_translated_to_source_places(assets):
+    chrome = (
+        "TypeError: x\n    at a (https://h.ae/assets/a-12345678.js:1:4)\n"
+        "    at b (https://h.ae/assets/a-12345678.js:1:5)\n"
+        "    at c (https://h.ae/assets/a-12345678.js:1:12)\n"
+        "    at d (https://h.ae/assets/gone-12345678.js:1:5)"
+    )
+    stack, at = source_maps.translate(chrome)
+    assert at == "src/A.tsx:7"
+    assert stack.splitlines()[1:3] == ["    at a (node_modules/r/r.js:1)", "    at b (src/A.tsx:7)"]
+    assert "a-12345678.js:1:12" in stack and "gone-12345678.js:1:5" in stack
+    safari = "b@https://h.ae/assets/a-12345678.js:1:9"
+    assert source_maps.translate(safari) == ("b@src/A.tsx:7", "src/A.tsx:7")
+
+
+@pytest.mark.parametrize("content", ["", "[]", '{"sources": [], "mappings": "AAAA"}', "{"])
+def test_unusable_map_leaves_the_stack_alone(assets, content):
+    (assets / "bad-12345678.js.map").write_text(content)
+    stack = "at a (/assets/bad-12345678.js:1:1)"
+    assert source_maps.translate(stack) == (stack, None)
+
+
+def test_browser_error_and_page_crash_are_logged_with_their_place(api_db, assets, monkeypatch):
+    from app.api.v1 import system
+
+    monkeypatch.setattr(system.crash_service, "record_crash", lambda *_: assets / "r1.zip")
+    user = _client(api_db, "employee")
+    body = {"message": "x", "stack": "at b (https://h.ae/assets/a-12345678.js:1:5)"}
+    error, crash = _records(
+        lambda: (
+            user.post("/api/v1/debug/client-error", json=body),
+            user.post("/api/v1/system/crash-report", json=body),
+        )
+    )
+    assert (error.levelname, error.at, error.stack) == (
+        "WARNING",
+        "src/A.tsx:7",
+        "at b (src/A.tsx:7)",
+    )
+    assert (crash.levelname, crash.at, crash.report_id) == ("ERROR", "src/A.tsx:7", "r1")
+    assert crash.getMessage() == "browser crash: x"
+
+
+def test_issues_split_by_place_but_not_by_line(api_db, logfile):
+    entry = {"level": "ERROR", "logger": "client", "msg": "browser error: no 'name'"}
+    _write(
+        logfile,
+        {**entry, "at": "src/A.tsx:7"},
+        {**entry, "at": "src/A.tsx:9"},
+        {**entry, "at": "src/B.tsx:7"},
+        {**entry, "at": None},
+    )
+    groups = _client(api_db, "admin").get("/api/v1/debug/issues").json()
+    assert sorted(g["count"] for g in groups) == [1, 1, 2]
 
 
 def test_overview_reports_checks(api_db, logfile):

@@ -11,11 +11,41 @@ import json
 import logging
 import logging.handlers
 import sys
+import traceback
+from pathlib import Path
 from typing import Any
 
 from app.config import Settings
+from app.core.git_info import app_commit
 
 QUIET_LOGGERS = ("watchfiles", "httpx", "httpcore")
+
+_BACKEND = str(Path(__file__).resolve().parents[1])
+
+
+def _own_place(filename: str, line: int | None, function: str) -> str | None:
+    """``app/services/x.py:12 in run`` for a file of this app, else ``None``."""
+    if not filename.startswith(_BACKEND):
+        return None
+    relative = filename[len(_BACKEND) + 1 :].replace("\\", "/")
+    return f"{relative}:{line} in {function}" if relative.startswith("app/") else None
+
+
+def _failure_facts(record: logging.LogRecord) -> dict[str, Any]:
+    """Where an error happened and its type, even when the caller leaves the traceback out.
+
+    Many jobs log only a fixed sentence, because an exception's message can hold
+    private data. A file, a line, a function and a class name are code, not data,
+    so they are safe to keep. ``sys.exc_info`` is the exception being handled:
+    handlers run on the thread that logs, inside its ``except`` block.
+    """
+    exc = (record.exc_info[1] if record.exc_info else None) or sys.exc_info()[1]
+    frames = traceback.walk_tb(exc.__traceback__) if exc else ()
+    places = [_own_place(f.f_code.co_filename, line, f.f_code.co_name) for f, line in frames]
+    at = next(filter(None, reversed(places)), None) or _own_place(
+        record.pathname, record.lineno, record.funcName
+    )
+    return {"at": at, "error_type": type(exc).__name__ if exc else None, "rev": app_commit()}
 
 
 class _JsonFormatter(logging.Formatter):
@@ -34,6 +64,9 @@ class _JsonFormatter(logging.Formatter):
             if key in _STDLIB_RECORD_KEYS:
                 continue
             payload[key] = value
+        if record.levelno >= logging.ERROR:
+            for key, value in _failure_facts(record).items():
+                payload.setdefault(key, value)  # A browser crash brings its own place.
         return json.dumps(payload, default=str, ensure_ascii=False)
 
 
@@ -97,6 +130,8 @@ def configure_logging(settings: Settings) -> None:
     )
     file_handler.setFormatter(_JsonFormatter())
     root.addHandler(file_handler)
+
+    app_commit()  # Cached now, so that logging an error never waits for git.
 
     # The headless server disables uvicorn.access because DAV request paths
     # contain bearer tokens; app-level diagnostics log redacted request shape.

@@ -430,7 +430,11 @@ def create_app() -> FastAPI:
             # Resolve and contain: an absolute ("C:/...") or "../" path must
             # never escape the build folder (arbitrary file read).
             candidate = (STATIC_DIR / full_path).resolve()
-            if candidate.is_relative_to(STATIC_DIR.resolve()) and candidate.is_file():
+            if (
+                candidate.is_relative_to(STATIC_DIR.resolve())
+                and candidate.suffix.lower() != ".map"
+                and candidate.is_file()
+            ):
                 headers = _NO_CACHE if candidate.name in _ALWAYS_REVALIDATE else None
                 return FileResponse(candidate, headers=headers)
             return _index()
