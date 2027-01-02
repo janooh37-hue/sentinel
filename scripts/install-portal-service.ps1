@@ -14,7 +14,6 @@
 
 [CmdletBinding()]
 param(
-    [string] $ServiceName = 'GSSGPortal',   # scripts/mng.ps1 stops and starts it by this name
     [string] $Nssm        = 'C:\Tools\nssm\nssm-2.24\win64\nssm.exe',
     [switch] $Uninstall
 )
@@ -32,13 +31,10 @@ $root   = Split-Path -Parent $PSScriptRoot
 $venvPy = Join-Path $root 'venv\Scripts\python.exe'
 $serve  = Join-Path $root 'backend\serve_portal.py'
 $port   = 8767
+$ServiceName = 'GSSGPortal' # scripts/mng.ps1 stops and starts it by this name
 $account = "NT SERVICE\$ServiceName"
-# Both programs must use one database, so the staff service's own settings decide where.
-. (Join-Path $PSScriptRoot 'mng-observability.ps1')
-$staffConfig = Get-MngConfig -Root $root -Service 'GSSGManager'
-$data    = $staffConfig.DataDir
-$logDir  = $staffConfig.ServiceLogDir
-if (-not $data -or -not $logDir) { throw "Cannot read where GSSGManager keeps its data: $($staffConfig.Problems -join ', ')." }
+$data    = Join-Path $root 'data'
+$logDir  = Join-Path $data 'logs'
 $uploads = Join-Path $data 'portal_files'
 $mailKey = Join-Path $data '.email_key'
 
@@ -62,6 +58,18 @@ function Invoke-Icacls {
     if ($LASTEXITCODE -ne 0) { throw "icacls $($args -join ' ') failed: $output" }
 }
 
+function Assert-StaffService($Staff) {
+    # Both programs must use one checkout and one database.
+    if ($null -eq $Staff -or $Staff.Application -ine $venvPy -or $Staff.AppDirectory.TrimEnd('\') -ine $root -or
+        ([string]$Staff.AppParameters).Trim('"') -ine (Join-Path $root 'backend\serve.py')) {
+        throw 'GSSGManager does not run this checkout. Install the page from the checkout it runs.'
+    }
+    . (Join-Path $PSScriptRoot 'mng-observability.ps1')
+    if ((Get-MngConfig -Root $root -Service 'GSSGManager').DataDir -ine $data) {
+        throw "The page supports only the standard data folder, $data."
+    }
+}
+
 function Assert-PageOwner {
     # Another checkout's page must survive an install or uninstall run from this one.
     $service = Get-ItemProperty -LiteralPath $serviceKey
@@ -72,26 +80,16 @@ function Assert-PageOwner {
     }
 }
 
-function Revoke-PageAccess {
-    # Also in folders that GSSGManager used at an earlier install. Access goes before blocks.
-    $folders = @((Get-NssmParameters $ServiceName).PageFolders) + @($data, $logDir) | Where-Object { $_ } | Select-Object -Unique
-    $paths = @($root) + @($folders) + @($folders | ForEach-Object { Join-Path $_ 'portal_files' })
-    foreach ($folder in $folders) {
-        if (Test-Path -LiteralPath $folder) {
-            $paths += Get-ChildItem -LiteralPath $folder -File -Force | ForEach-Object { $_.FullName }
-        }
-    }
-    foreach ($path in $paths) {
-        if (Test-Path -LiteralPath $path) { Invoke-Icacls $path /remove $account }
-    }
-}
-
 function Uninstall-Page {
     if (-not (Test-Path -LiteralPath $serviceKey)) { throw "$ServiceName is not installed." }
     Assert-PageOwner
     Set-Service -Name $ServiceName -StartupType Disabled
     Stop-Service -Name $ServiceName
-    Revoke-PageAccess
+    # The access goes before the blocks.
+    $files = Get-ChildItem -LiteralPath $data -File -Force | ForEach-Object { $_.FullName }
+    foreach ($path in @($root, $data, $logDir, $uploads) + @($files)) {
+        if (Test-Path -LiteralPath $path) { Invoke-Icacls $path /remove $account }
+    }
     Invoke-Nssm remove $ServiceName confirm
     Write-Host "Removed $ServiceName." -ForegroundColor Green
 }
@@ -106,7 +104,7 @@ function Install-Page {
         throw 'The staff release is not verified. Run mng update first.'
     }
     $staff = Get-NssmParameters 'GSSGManager'
-    if ($null -eq $staff) { throw 'GSSGManager is not installed. Run scripts\install-service.ps1 first.' }
+    Assert-StaffService $staff
     if ((Get-Service -Name 'GSSGManager').Status -ne 'Running') { throw 'GSSGManager is stopped. Run mng start first.' }
     # Without it the page refuses to start, and NSSM would restart it forever.
     $dotenv = Join-Path $root '.env'
@@ -145,13 +143,9 @@ function Install-Page {
         if ($staff.$name) { Set-ItemProperty -LiteralPath $key -Name $name -Value ([string[]]$staff.$name) -Type MultiString }
         else { Remove-ItemProperty -LiteralPath $key -Name $name -ErrorAction SilentlyContinue }
     }
-    $pageData = (Get-MngConfig -Root $root -Service $ServiceName).DataDir
-    if ($pageData -ine $data) { throw "The page would use $pageData, not the staff app's $data." }
     & sc.exe config $ServiceName obj= $account | Out-Null
     if ($LASTEXITCODE -ne 0) { throw "Could not run $ServiceName as $account (exit $LASTEXITCODE)." }
     Write-Host "Giving $account its file rights ..."
-    Revoke-PageAccess
-    Set-ItemProperty -LiteralPath $key -Name PageFolders -Value ([string[]]@($data, $logDir)) -Type MultiString
     # The blocks come first, so no moment exists without them. They stay on a file when mng
     # replaces it. The staff app makes the mailbox key on first use, so make it now.
     if (-not (Test-Path -LiteralPath $mailKey)) {

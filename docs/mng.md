@@ -80,7 +80,7 @@ Employees use a separate program on its own address, `https://helpdesk.gssg.app`
 To open it on a server, once, from an elevated PowerShell in the checkout:
 
 1. Add `GSSG_PORTAL_HOST=helpdesk.gssg.app` to `.env` and run `mng restart`.
-2. Run `.\scripts\install-portal-service.ps1`. It uses the staff service's data folder and environment settings. Run it again after changing those, or to repair an interrupted install. It needs a verified staff release, and keeps the page disabled until the account and its rights are ready.
+2. Run `.\scripts\install-portal-service.ps1`. It works only from the staff service's own checkout with the standard `data` folder, and copies that service's environment settings. Run it again after changing them, or to repair an interrupted install. It needs a verified staff release, and keeps the page disabled until the account and its rights are ready.
 3. Create the address: `cloudflared tunnel route dns gssg helpdesk.gssg.app`.
 4. Run `Restart-Service Cloudflared`, which reads the route in `deploy\cloudflared\config.yml`. `gssg.app` is unreachable from outside the office for a few seconds.
 

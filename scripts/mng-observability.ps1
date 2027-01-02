@@ -804,7 +804,7 @@ function Show-MngLogs {
         'app' { if ($config.AppLogDir) { Join-Path $config.AppLogDir 'gssg.log' } }
         'stdout' { $config.StdoutLog }
         'stderr' { $config.StderrLog }
-        'portal' { if ($config.ServiceLogDir) { Join-Path $config.ServiceLogDir 'portal-stderr.log' } }
+        'portal' { if ($config.AppLogDir) { Join-Path $config.AppLogDir 'portal-stderr.log' } }
     }
     $hint = if ($structured) { 'Check GSSG_DATA_DIR and app startup; run: mng logs -Stderr' }
         else { 'Check NSSM log redirection and permissions; run: mng logs -Source events' }
