@@ -23,6 +23,27 @@ def _sample_pdf() -> bytes:
     return data
 
 
+def count_lies_pdf() -> bytes:
+    """One real page in a page tree whose ``/Count`` claims 99 (issue #225)."""
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 99 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>",
+    ]
+    out = bytearray(b"%PDF-1.4\n")
+    offsets = []
+    for number, body in enumerate(objects, 1):
+        offsets.append(len(out))
+        out += f"{number} 0 obj\n".encode() + body + b"\nendobj\n"
+    xref = len(out)
+    size = len(objects) + 1
+    out += f"xref\n0 {size}\n0000000000 65535 f \n".encode()
+    for offset in offsets:
+        out += f"{offset:010d} 00000 n \n".encode()
+    out += f"trailer\n<< /Size {size} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode()
+    return bytes(out)
+
+
 def _image_bytes(fmt: str) -> bytes:
     image = Image.new("RGB", (320, 240), "white")
     output = io.BytesIO()
@@ -159,3 +180,8 @@ def test_stamp_writes_decodable_aztec_reference() -> None:
 def test_normalize_rejects_unreadable_uploads(data: bytes) -> None:
     with pytest.raises(ApprovedPdfError):
         normalize_upload_to_pdf(data)
+
+
+def test_normalize_rejects_pdf_with_inconsistent_page_count() -> None:
+    with pytest.raises(ApprovedPdfError, match="Upload a readable PDF with at least one page"):
+        normalize_upload_to_pdf(count_lies_pdf())

@@ -156,7 +156,7 @@ function Invoke-ReleaseTool([string] $Program, [string[]] $Arguments, [string] $
     if ($line -match '^-m pip install ') {
         [IO.File]::Copy($Arguments[-1], (Join-Path $venv 'packages.txt'), $true)
         Step 'pip'
-    } elseif ($line -match '^-c .*import app\.main') { Step 'import' }
+    } elseif ($line -match '^-c .*from app\.main import create_app') { Step 'import' }
     elseif ($line -match '^-m alembic upgrade head$') {
         if ((Split-Path -Leaf $env:GSSG_DATA_DIR) -eq 'rehearsal') { Step 'rehearsal' }
         else {
