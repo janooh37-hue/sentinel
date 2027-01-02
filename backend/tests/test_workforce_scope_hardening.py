@@ -24,7 +24,7 @@ from app.db.base import Base
 from app.db.models import AppSetting, Employee, User, UserPermission
 from app.db.session import attach_sqlite_pragmas, get_db
 from app.db.workforce_models import UserWorkforceScope
-from app.main import app
+from app.main import create_app
 from app.services import perm_service
 
 NOW = datetime.now(UTC)
@@ -81,6 +81,7 @@ def _scoped_to(
 
 @contextmanager
 def _client(db: Session, user: User) -> Iterator[TestClient]:
+    app = create_app()
     app.dependency_overrides[get_db] = lambda: db
     app.dependency_overrides[get_current_user] = lambda: user
     try:
@@ -237,9 +238,7 @@ def test_inactive_employees_are_excluded_from_the_nationality_denominator(api_db
         response = client.get("/api/v1/workforce/dashboard/analytics")
 
     assert response.status_code == 200, response.text
-    assert response.json()["nationality_distribution"] == [
-        {"nationality": "Elbonia", "count": 2}
-    ]
+    assert response.json()["nationality_distribution"] == [{"nationality": "Elbonia", "count": 2}]
 
 
 def test_swap_is_refused_when_either_leg_is_outside_the_managers_scope(api_db):

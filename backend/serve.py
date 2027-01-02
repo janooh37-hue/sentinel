@@ -1,6 +1,6 @@
 """Headless always-on entry point — no pywebview, bound to the network.
 
-Runs the existing FastAPI app (``app.main:app``) under uvicorn on the MAIN
+Runs the FastAPI app (``app.main.create_app``) under uvicorn on the MAIN
 thread, bound to ``settings.host`` (``GSSG_HOST``) on a fixed ``settings.port``
 (``GSSG_PORT``). Intended to run as a Windows service (NSSM) so the office app
 stays up across reboots and can't be closed by mistake.
@@ -32,6 +32,7 @@ if str(ROOT) not in sys.path:
 import uvicorn  # noqa: E402
 
 from app.config import get_settings  # noqa: E402
+from app.main import create_app  # noqa: E402
 
 log = logging.getLogger("gssg.serve")
 
@@ -49,7 +50,7 @@ def build_config() -> uvicorn.Config:
             "(0 is the desktop free-port probe sentinel). Set GSSG_PORT=8765."
         )
     return uvicorn.Config(
-        "app.main:app",
+        create_app(),
         host=settings.host,
         port=settings.port,
         log_level=settings.log_level.lower(),

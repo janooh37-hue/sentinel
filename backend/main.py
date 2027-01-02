@@ -35,6 +35,7 @@ import uvicorn  # noqa: E402
 import webview  # noqa: E402
 
 from app.config import get_settings  # noqa: E402
+from app.main import create_app  # noqa: E402
 
 log = logging.getLogger("gssg.bootstrap")
 
@@ -63,7 +64,7 @@ def main() -> int:
     log.info("Starting uvicorn on 127.0.0.1:%d", port)
 
     config = uvicorn.Config(
-        "app.main:app",
+        create_app(),
         host="127.0.0.1",
         port=port,
         log_level=settings.log_level.lower(),

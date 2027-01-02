@@ -917,7 +917,7 @@ function Invoke-MngMigrationRehearsal([string] $DataDir, [string] $Snapshot) {
 }
 
 function Invoke-SmokeCheck {
-    # Import the staged app with the service's own .env but isolated data.
+    # Build the staged app with the service's own .env but isolated data.
     # It exercises imports/router registration, not lifespan or real data.
     $scratch = Join-Path ([IO.Path]::GetTempPath()) ('mng-import-' + [Guid]::NewGuid().ToString('N'))
     $old = $env:GSSG_DATA_DIR
@@ -925,8 +925,8 @@ function Invoke-SmokeCheck {
     try {
         $env:GSSG_DATA_DIR = $scratch
         Invoke-ReleaseTool (Join-Path $VenvNext 'Scripts/python.exe') @('-c',
-            "import sys; from dotenv import load_dotenv; load_dotenv(sys.argv[1]); sys.path.insert(0, 'backend'); import app.main",
-            (Join-Path $Root '.env')) 'Backend import smoke check'
+            "import sys; from dotenv import load_dotenv; load_dotenv(sys.argv[1]); sys.path.insert(0, 'backend'); from app.main import create_app; create_app()",
+            (Join-Path $Root '.env')) 'Backend startup smoke check'
     } finally {
         $env:GSSG_DATA_DIR = $old
         Pop-Location

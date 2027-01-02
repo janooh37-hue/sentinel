@@ -22,7 +22,7 @@ from sqlalchemy.pool import StaticPool
 
 from app.api.deps import get_current_user
 from app.db.session import attach_sqlite_pragmas, get_db
-from app.main import app
+from app.main import create_app
 from app.services import (
     attendance_correction_service,
     perm_service,
@@ -67,6 +67,7 @@ def workforce_api_db() -> Iterator[Session]:
 
 @contextmanager
 def _client_for(db: Session, user: Any) -> Iterator[TestClient]:
+    app = create_app()
     app.dependency_overrides[get_db] = lambda: db
     app.dependency_overrides[get_current_user] = lambda: user
     try:
