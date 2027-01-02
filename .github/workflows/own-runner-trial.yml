@@ -1,0 +1,37 @@
+name: own runner trial
+on: {push: {branches: [ci/own-runner-trial]}}
+permissions: {contents: read}
+jobs:
+  trial:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {kind: python, shards: 1 2 3 4}
+          - {kind: python, shards: 5 6 7 8}
+          - {kind: vitest, shards: 1 2 3 4 5}
+          - {kind: static}
+          - {kind: e2e}
+    env: {GH_TOKEN: "${{ github.token }}"}
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 2, persist-credentials: false}
+      - run: time scripts/ci_runner/runner.sh build; docker image ls sentinel-ci-runner
+      - name: public repository is refused
+        run: |
+          sed 's/sleep 60/sleep 0/' scripts/ci_runner/runner.sh > /tmp/r.sh
+          if bash /tmp/r.sh run 1; then exit 1; fi
+      - name: runner starts
+        run: |
+          docker run --rm sentinel-ci-runner ./run.sh --version
+          docker run --rm --init -e ACTIONS_RUNNER_INPUT_JITCONFIG=bm90anNvbg== sentinel-ci-runner > /tmp/o 2>&1 || true; cat /tmp/o
+      - run: |
+          for pass in 1 2; do
+            if [ "$pass$KIND" = 2python ]; then break; fi
+            docker run --rm --init --cpus 4 --memory 6g --memory-swap 6g --shm-size 3g --pids-limit 4096 \
+              --env PYTEST_XDIST_AUTO_NUM_WORKERS=4 --env KIND --env SHARDS --env GH="$GH_TOKEN" \
+              --volume sentinel-ci-cache:/home/runner/.cache --volume "$PWD:/src:ro" sentinel-ci-runner bash /src/trial/inside.sh
+          done
+        env: {KIND: "${{ matrix.kind }}", SHARDS: "${{ matrix.shards }}"}
