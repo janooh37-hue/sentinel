@@ -73,11 +73,26 @@ The service is stopped. The receipt (`data\mng-deploy.json`) names the database 
 
 `mng rollback` works only after an unverified deployment, and goes back one deployment. If the version before that was itself never verified, `mng` does not start it: the service stays stopped until a fix from `mng update` is verified. To undo a verified release, revert it through a PR.
 
+## The employee page
+
+Employees use a separate program on its own address, `https://helpdesk.gssg.app`. It is the Windows service `GSSGPortal` (`backend\serve_portal.py`, `127.0.0.1:8767`) on the same venv, code and database as the staff app. `mng` stops it before the staff app, and starts it only once the staff release is verified, in every `stop`, `start`, `restart`, `update` and `rollback`. If only the employee page fails to start, `mng` prints a warning and keeps the staff release. The page runs as its own restricted account, `NT SERVICE\GSSGPortal`: it reads the checkout, and writes only the database, `data\portal_files`, `data\logs` and new files directly in `data`. It cannot read the mailbox key or change the `mng` records. `mng status` and `mng warnings` cover only the staff app: for the page use `Get-Service GSSGPortal` and `mng logs -Source portal`. The staff app does report the WhatsApp number that sends the codes when it goes down.
+
+To open it on a server, once, from an elevated PowerShell in the checkout:
+
+1. Add `GSSG_PORTAL_HOST=helpdesk.gssg.app` to `.env` and run `mng restart`.
+2. Run `.\scripts\install-portal-service.ps1`. It works only from the staff service's own checkout with the standard `data` folder, and copies that service's environment settings. Run it again after changing them, or to repair an interrupted install. It needs a verified staff release, and keeps the page disabled until the account and its rights are ready.
+3. Create the address: `cloudflared tunnel route dns gssg helpdesk.gssg.app`.
+4. Run `Restart-Service Cloudflared`, which reads the route in `deploy\cloudflared\config.yml`. `gssg.app` is unreachable from outside the office for a few seconds.
+
+To close it, run `Set-Service GSSGPortal -StartupType Disabled; Stop-Service GSSGPortal`. `mng` leaves a disabled page closed. Visitors then see a Cloudflare error.
+
+Sign-in codes leave through the office's WhatsApp number unless `GSSG_OPENWA_PORTAL_SESSION` names a second one: see [A second number for the employee page](../deploy/openwa/README.md#a-second-number-for-the-employee-page).
+
 ## Logs and configuration
 
 The default source is the UTF-8 JSON-lines application log (`gssg.log`, including up to five numbered rotations), under `GSSG_DATA_DIR\logs` or the checkout's `data\logs`. Use `-Level` as a minimum severity (`DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL`); `mng warnings` and `mng errors` select warning-or-higher and error-or-higher app records. `-Since` accepts an offset-bearing ISO timestamp or durations such as `30m`, `2h`, or `1d`. Filters apply before `-Tail`. A log tail reads at most 512 KiB of history; older matches can exist beyond that sample. `-Follow` emits new complete lines, including after rotation, and warns if its trailing read budget skips a rotation backlog. Use `-Tail 0 -Follow` to skip history and Ctrl+C to stop.
 
-`-Source stdout`, `-Source stderr`, and legacy `-Stderr` show raw service redirection without time/severity filters. They can contain startup output missing from the app log and may also echo app messages. `-Source events` shows recent Windows Service Control Manager/NSSM events for this service (last 24 hours unless overridden); it is a bounded snapshot, not a stream. Logs and event messages are for operators; review them before sharing.
+`-Source stdout`, `-Source stderr`, `-Source portal` (the employee page), and legacy `-Stderr` show raw service redirection without time/severity filters. They can contain startup output missing from the app log and may also echo app messages. `-Source events` shows recent Windows Service Control Manager/NSSM events for this service (last 24 hours unless overridden); it is a bounded snapshot, not a stream. Logs and event messages are for operators; review them before sharing.
 
 When readable, the CLI uses the Windows NSSM registration for the service environment, working directory, and stdout/stderr paths. Without that registration it reads `GSSG_PORT` and `GSSG_DATA_DIR` from the shell, then `.env`; the CLI's conventional fallback port is `8765`. If the service starts at a different port, fix the service settings rather than trusting a success on an unrelated listener. Configuration can change without the running process using the new values. The CLI does not dump environment values or query the authenticated debug API.
 

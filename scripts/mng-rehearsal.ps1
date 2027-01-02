@@ -13,7 +13,7 @@ $ErrorActionPreference = 'Stop'
 
 $tokens = $null; $parseErrors = $null
 $ast = [Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot 'mng.ps1'), [ref]$tokens, [ref]$parseErrors)
-$fakes = 'Assert-Admin', 'Set-MngServiceRunning', 'Set-MngAutoStart', 'Wait-Healthy', 'Assert-BuildMemory', 'Assert-CanonicalOrigin',
+$fakes = 'Assert-Admin', 'Get-MngPortalStart', 'Set-MngServiceRunning', 'Set-MngAutoStart', 'Wait-Healthy', 'Assert-BuildMemory', 'Assert-CanonicalOrigin',
     'Assert-CommitGreen', 'Get-MngNssmRegistration', 'Assert-MngWebEvidence'
 $onWindows = $env:OS -eq 'Windows_NT'
 if (-not $onWindows) { $fakes += 'Copy-MngTree' } # robocopy
@@ -76,7 +76,8 @@ function Get-MngServiceIdentity([string] $Service, [int] $Port) {
     [pscustomobject]@{ State = 'running'; Owned = $true; ListenerState = 'listening'; ListenerPid = $fake.pid
         ListenerStartedUtc = ([datetimeoffset]'2026-01-01T00:00:00Z').AddSeconds($fake.pid).UtcDateTime.ToString('o') }
 }
-function Set-MngServiceRunning([bool] $Running) {
+function Get-MngPortalStart {}
+function Set-MngServiceRunning([bool] $Running, [switch] $Always) {
     $fake = Get-FakeService
     if ($fake.running -eq $Running) { return }
     if (-not $Running -and $FailAt -eq 'service-stop') { throw 'Synthetic service-stop failure.' }

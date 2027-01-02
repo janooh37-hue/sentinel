@@ -115,6 +115,28 @@ Get-ScheduledTask   -TaskName WAHA-WhatsApp-Gateway   # check state
 
 ---
 
+## A second number for the employee page
+
+The employee page sends sign-in codes and notices to several hundred people. WhatsApp can block a number for that. A second number keeps the office's messages working if it does.
+
+1. Create the session and ask for a pairing code for the second number (international form, no `+`):
+
+   ```bash
+   curl -X POST http://localhost:2785/api/sessions \
+     -H "X-Api-Key: <OPENWA_API_KEY>" -H "Content-Type: application/json" \
+     -d '{"name": "portal", "start": true}'
+   curl -X POST http://localhost:2785/api/portal/auth/request-code \
+     -H "X-Api-Key: <OPENWA_API_KEY>" -H "Content-Type: application/json" \
+     -d '{"phoneNumber": "9715XXXXXXXX"}'
+   ```
+
+2. On the phone that holds that number, open WhatsApp → Linked devices → Link with phone number, and type the code. A computer that is only linked to the number cannot do this.
+3. When `GET /api/sessions/portal` says `WORKING`, add `GSSG_OPENWA_PORTAL_SESSION=portal` to the repo-root `.env` and run `mng restart`.
+
+If this number stops working, no codes are sent and the application log says so. To send them from the office number again, remove the setting and run `mng restart`.
+
+---
+
 ## Pin the image digest before production
 
 `docker.io/devlikeapro/waha:latest` is a floating tag. Before going to

@@ -239,13 +239,21 @@ def _id_anchor(employee: Employee, emirates_id: str) -> str:
 # ─── which way this person signs in ──────────────────────────────────────────
 
 
+def _send(phone: str, text: str) -> openwa_client.SendResult:
+    return openwa_client.send(phone, text, session=get_settings().openwa_portal_session)
+
+
+def _is_registered(phone: str) -> bool | None:
+    return openwa_client.is_registered(phone, session=get_settings().openwa_portal_session)
+
+
 def _has_whatsapp(phone: str) -> bool | None:
     """None when the gateway cannot say."""
     now = time.monotonic()
     known = _whatsapp_known.get(phone)
     if known is not None and known[1] > now:
         return known[0]
-    answer = openwa_client.is_registered(phone)
+    answer = _is_registered(phone)
     if answer is not None:
         _whatsapp_known[phone] = (answer, now + _WHATSAPP_SECONDS)
     return answer
@@ -285,6 +293,11 @@ def require_available(db: Session) -> None:
         )
     if _code_limit_reached(db, utcnow()):
         raise AppError("PORTAL_BUSY", "Too many people are signing in. Try later.", http_status=503)
+    # Without this the page would say a code is on its way while the number is unlinked.
+    if not openwa_client.health(get_settings().openwa_portal_session):
+        raise AppError(
+            "PORTAL_UNAVAILABLE", "Sign-in codes cannot be sent right now.", http_status=503
+        )
 
 
 def issue_code(db: Session, raw_number: str, browser_token: str) -> None:
@@ -338,16 +351,15 @@ def issue_code(db: Session, raw_number: str, browser_token: str) -> None:
         )
         .values(used_at=now)
     )
-    db.add(
-        PortalCode(
-            employee_id=employee.id,
-            code_hash=_code_hash(employee.id, code),
-            phone_hash=_phone_anchor(phone),
-            browser_hash=browser_hash,
-            expires_at=now + timedelta(minutes=CODE_MINUTES),
-            created_at=now,
-        )
+    row = PortalCode(
+        employee_id=employee.id,
+        code_hash=_code_hash(employee.id, code),
+        phone_hash=_phone_anchor(phone),
+        browser_hash=browser_hash,
+        expires_at=now + timedelta(minutes=CODE_MINUTES),
+        created_at=now,
     )
+    db.add(row)
     text = (
         f"Your code to open your GSSG page: {code}\n"
         f"It works for {CODE_MINUTES} minutes. Never give it to anyone, not even the office."
@@ -357,8 +369,13 @@ def issue_code(db: Session, raw_number: str, browser_token: str) -> None:
     )
     db.commit()
     # Straight to the gateway: the message log keeps bodies, and a code must not be readable there.
-    if not openwa_client.send(phone, text).ok:
+    result = _send(phone, text)
+    if not result.ok:
         log.warning("portal: a sign-in code could not be sent")
+    if result.not_taken:
+        # It never left, so it must not use up the codes this person may ask for.
+        db.delete(row)
+        db.commit()
 
 
 def issue_code_in_background(raw_number: str, browser_token: str) -> None:
@@ -717,7 +734,7 @@ def announce_sign_in(employee_id: str, label: str) -> None:
 
 
 def _tell(phone: str, text: str) -> None:
-    if get_settings().openwa_enabled and not openwa_client.send(phone, text).ok:
+    if get_settings().openwa_enabled and not _send(phone, text).ok:
         log.warning("portal: a notice could not be sent")
 
 
@@ -1798,10 +1815,10 @@ def send_link(db: Session, user: User, employee_id: str) -> None:
         f"{url}\nرقمك الوظيفي: {employee.id}."
     )
     db.commit()
-    result = openwa_client.send(phone, text)
+    result = _send(phone, text)
     if result.unknown:
         raise AppError("PORTAL_SEND_UNKNOWN", "The message may have arrived.", http_status=502)
-    if result.not_registered and openwa_client.is_registered(phone) is False:
+    if result.not_registered and _is_registered(phone) is False:
         raise ValidationFailedError("PORTAL_NO_WHATSAPP", "This number is not on WhatsApp.")
     if not result.ok:
         raise AppError("PORTAL_NOT_SENT", "The message could not be sent.", http_status=502)

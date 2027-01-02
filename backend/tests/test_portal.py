@@ -29,11 +29,13 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from webauthn.helpers import bytes_to_base64url as b64
 
+from app import portal_main
 from app.api.deps import get_current_user
 from app.api.errors import AppError
 from app.api.v1 import portal as portal_api
 from app.config import get_settings
 from app.core.clock import utcnow
+from app.core.web import ImmutableStaticFiles
 from app.db.models import (
     AuditLog,
     Employee,
@@ -76,13 +78,16 @@ def _portal(api_db: Session, monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> 
     SENT.clear()
     WHATSAPP.clear()
     portal_service._whatsapp_known.clear()
-    monkeypatch.setattr(openwa_client, "is_registered", lambda phone: WHATSAPP.get(phone, True))
+    monkeypatch.setattr(
+        openwa_client, "is_registered", lambda phone, session: WHATSAPP.get(phone, True)
+    )
+    monkeypatch.setattr(openwa_client, "health", lambda session: True)
     monkeypatch.setattr(get_settings(), "openwa_enabled", True)
     monkeypatch.setattr(get_settings(), "portal_host", HOST)
     monkeypatch.setattr(get_settings(), "data_dir", tmp_path)
     (tmp_path / "logs").mkdir()
 
-    def send(phone: str, text: str) -> openwa_client.SendResult:
+    def send(phone: str, text: str, session: str) -> openwa_client.SendResult:
         SENT.append((phone, text))
         return openwa_client.SendResult(ok=True)
 
@@ -1242,7 +1247,7 @@ def test_invitation_reports_delivery_outcome(
 ) -> None:
     _employee(api_db, "G9001")
     WHATSAPP["+971501234567"] = registered
-    monkeypatch.setattr(openwa_client, "send", lambda *_: result)
+    monkeypatch.setattr(openwa_client, "send", lambda *_, **_kw: result)
     response = _client(api_db, _staff(api_db)).post(
         "/api/v1/employee-requests/page/send", json={"employee_id": "G9001"}
     )
@@ -1265,6 +1270,33 @@ def test_mobile_notice_respects_disabled_whatsapp(
     assert SENT == []
 
 
+def test_everything_the_page_sends_leaves_through_its_own_number(
+    api_db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    used: list[tuple[str, str]] = []
+
+    def is_registered(phone: str, session: str) -> bool:
+        used.append(("check", session))
+        return True
+
+    def send(phone: str, text: str, session: str) -> openwa_client.SendResult:
+        SENT.append((phone, text))
+        used.append(("send", session))
+        return openwa_client.SendResult(ok=True)
+
+    monkeypatch.setattr(openwa_client, "is_registered", is_registered)
+    monkeypatch.setattr(openwa_client, "send", send)
+    monkeypatch.setattr(get_settings(), "openwa_portal_session", "portal")
+    _employee(api_db, "G9001")
+    page = _sign_in(api_db, "G9001")
+    asked = page.post("/api/v1/portal/mobile", json={"mobile": "0507654321"}).json()
+    office = _client(api_db, _staff(api_db))
+    office.post(f"/api/v1/employee-requests/{asked['id']}/accept", json={"identity_checked": True})
+    office.post("/api/v1/employee-requests/page/send", json={"employee_id": "G9001"})
+    # The number check, then the code, the notice about the new mobile, and the page's link.
+    assert used == [("check", "portal")] + [("send", "portal")] * 3
+
+
 def test_page_says_so_when_codes_cannot_be_sent(
     api_db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1274,7 +1306,57 @@ def test_page_says_so_when_codes_cannot_be_sent(
     assert response.status_code == 503
 
 
+def test_an_unlinked_number_is_said_and_uses_up_no_codes(
+    api_db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _employee(api_db, "G9001")
+    body = {"employee_number": "G9001"}
+    page = _page(api_db)
+    monkeypatch.setattr(openwa_client, "health", lambda session: False)
+    assert page.post("/api/v1/portal/code", json=body).status_code == 503
+    assert SENT == []
+    # It fell between the check and the send: every try is refused, and none counts.
+    working = openwa_client.send
+    monkeypatch.setattr(openwa_client, "health", lambda session: True)
+    refused = openwa_client.SendResult(ok=False, not_taken=True)
+    monkeypatch.setattr(openwa_client, "send", lambda *_, **_kw: refused)
+    for _ in range(portal_service.MAX_CODES_PER_HOUR + 1):
+        assert page.post("/api/v1/portal/code", json=body).status_code == 200
+    monkeypatch.setattr(openwa_client, "send", working)
+    assert page.post("/api/v1/portal/code", json=body).status_code == 200
+    assert len(SENT) == 1
+
+
 # ─── security review regressions ────────────────────────────────────────────
+
+
+def test_an_asset_path_cannot_name_another_computer(
+    api_db: Session, monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+) -> None:
+    (tmp_path / "assets").mkdir()
+    monkeypatch.setattr(portal_main, "STATIC_DIR", tmp_path)
+    looked_up: list[str] = []
+    monkeypatch.setattr(
+        ImmutableStaticFiles,
+        "lookup_path",
+        lambda _self, path: looked_up.append(path) or ("", None),
+    )
+    page = _page(api_db)
+    assert page.get("/assets/%5C%5Cother.example%5Cshare%5Cx").status_code == 404
+    assert looked_up == []
+    page.get("/assets/index.js")
+    assert looked_up == ["index.js"]
+
+
+def test_a_range_header_never_reaches_the_file_parser(
+    api_db: Session, monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+) -> None:
+    (tmp_path / "portal.html").write_text("<title>page</title>", encoding="utf-8")
+    monkeypatch.setattr(portal_main, "STATIC_DIR", tmp_path)
+    page = _page(api_db)
+    for value in ("bytes=0-3", "bytes=" + "1" * 50_000):
+        response = page.get("/", headers={"Range": value})
+        assert (response.status_code, response.text) == (200, "<title>page</title>")
 
 
 def test_approving_a_new_phone_closes_old_code_page_key_and_code(api_db: Session) -> None:

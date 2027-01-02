@@ -127,6 +127,9 @@ class Settings(BaseSettings):
     openwa_api_base: str = ""  # e.g. http://localhost:2785 (scheme optional)
     openwa_api_key: str = ""  # X-API-Key for the gateway (secret)
     openwa_session: str = "default"  # OpenWA sessionId holding the logged-in number
+    # A second number for the employee page's codes and notices, so a block on it never
+    # stops the office's messages. Empty: the same number. GSSG_OPENWA_PORTAL_SESSION.
+    openwa_portal_session: str = ""
     openwa_country_code: str = "971"  # default CC for normalizing contact
 
     # Additional confirmed dates, not recurring rules. See .env.example.
