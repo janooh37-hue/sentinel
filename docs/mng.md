@@ -75,7 +75,7 @@ The service is stopped. The receipt (`data\mng-deploy.json`) names the database 
 
 ## The employee page
 
-Employees use a separate program on its own address, `https://helpdesk.gssg.app`. It is the Windows service `GSSGPortal` (`backend\serve_portal.py`, `127.0.0.1:8767`) on the same venv, code and database as the staff app. `mng` stops it before the staff app and starts it after, in every `stop`, `restart`, `update` and `rollback`. If only the employee page fails to start, `mng` prints a warning and keeps the staff release. `mng status` does not cover it: use `Get-Service GSSGPortal` and read `data\logs\portal-stderr.log`.
+Employees use a separate program on its own address, `https://helpdesk.gssg.app`. It is the Windows service `GSSGPortal` (`backend\serve_portal.py`, `127.0.0.1:8767`) on the same venv, code and database as the staff app. `mng` stops it before the staff app, and starts it only once the staff release is verified, in every `stop`, `start`, `restart`, `update` and `rollback`. If only the employee page fails to start, `mng` prints a warning and keeps the staff release. The page runs as its own restricted account, `NT SERVICE\GSSGPortal`: it reads the checkout and writes only the database, `data\portal_files` and `data\logs`. `mng status` does not cover it: use `Get-Service GSSGPortal` and read `data\logs\portal-stderr.log`.
 
 To open it on a server, once, from an elevated PowerShell in the checkout:
 

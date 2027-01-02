@@ -293,6 +293,11 @@ def require_available(db: Session) -> None:
         )
     if _code_limit_reached(db, utcnow()):
         raise AppError("PORTAL_BUSY", "Too many people are signing in. Try later.", http_status=503)
+    # Without this the page would say a code is on its way while the number is unlinked.
+    if not openwa_client.health(get_settings().openwa_portal_session):
+        raise AppError(
+            "PORTAL_UNAVAILABLE", "Sign-in codes cannot be sent right now.", http_status=503
+        )
 
 
 def issue_code(db: Session, raw_number: str, browser_token: str) -> None:
@@ -346,16 +351,15 @@ def issue_code(db: Session, raw_number: str, browser_token: str) -> None:
         )
         .values(used_at=now)
     )
-    db.add(
-        PortalCode(
-            employee_id=employee.id,
-            code_hash=_code_hash(employee.id, code),
-            phone_hash=_phone_anchor(phone),
-            browser_hash=browser_hash,
-            expires_at=now + timedelta(minutes=CODE_MINUTES),
-            created_at=now,
-        )
+    row = PortalCode(
+        employee_id=employee.id,
+        code_hash=_code_hash(employee.id, code),
+        phone_hash=_phone_anchor(phone),
+        browser_hash=browser_hash,
+        expires_at=now + timedelta(minutes=CODE_MINUTES),
+        created_at=now,
     )
+    db.add(row)
     text = (
         f"Your code to open your GSSG page: {code}\n"
         f"It works for {CODE_MINUTES} minutes. Never give it to anyone, not even the office."
@@ -365,8 +369,13 @@ def issue_code(db: Session, raw_number: str, browser_token: str) -> None:
     )
     db.commit()
     # Straight to the gateway: the message log keeps bodies, and a code must not be readable there.
-    if not _send(phone, text).ok:
+    result = _send(phone, text)
+    if not result.ok:
         log.warning("portal: a sign-in code could not be sent")
+    if result.not_taken:
+        # It never left, so it must not use up the codes this person may ask for.
+        db.delete(row)
+        db.commit()
 
 
 def issue_code_in_background(raw_number: str, browser_token: str) -> None:

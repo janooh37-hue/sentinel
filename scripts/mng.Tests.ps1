@@ -858,12 +858,13 @@ Describe 'mng activation proof' {
             if ($script:servedWrongAsset) { throw 'unexpected bundle bytes' }
         }
         Mock Get-MngServiceIdentity { $script:freshListener }
+        Mock Start-MngPortal { $script:steps.Add('employee-page') }
     }
 
     It 'certifies only after a checkpoint, candidate revisions, health and asset proofs' {
         $bundle = @{ index_sha256 = 'candidate proof' }
         Invoke-MngActivation $script:activationReceipt $script:activationConfig $bundle $null
-        ($script:steps -join ',') | Should Be 'inspect,checkpoint,migrate,inspect,start,readiness,static-proof,auto-True'
+        ($script:steps -join ',') | Should Be 'inspect,checkpoint,migrate,inspect,start,readiness,static-proof,auto-True,employee-page'
         $receipt = Get-Content -LiteralPath $script:ReceiptPath -Raw | ConvertFrom-Json
         $receipt.checkpoint | Should Be 'verified-checkpoint'
         $receipt.schema_before[0] | Should Be 'old revision'
@@ -878,6 +879,7 @@ Describe 'mng activation proof' {
         $bundle = @{ index_sha256 = 'candidate proof' }
         { Invoke-MngActivation $script:activationReceipt $script:activationConfig $bundle $null } |
             Should Throw 'unexpected bundle bytes'
+        Assert-MockCalled Start-MngPortal -Scope It -Times 0 -Exactly
         $receipt = Get-Content -LiteralPath $script:ReceiptPath -Raw | ConvertFrom-Json
         $receipt.stage | Should Be 'readiness'
         $receipt.result | Should Be 'running'
@@ -1269,14 +1271,17 @@ Describe 'mng and the employee page service' {
             $script:steps.Add("$Name-$Running")
             if ($script:portalFails -and $Name -eq $script:PortalService) { throw 'The page is broken.' }
         }
-        Mock Wait-MngPortal {}
-        Mock Set-Service { $script:steps.Add("$Name-$StartupType") }
+        Mock Test-MngPortalListening { $true }
+        Mock Set-Service {
+            $script:steps.Add("$Name-$StartupType")
+            if ($script:portalFails -and $Name -eq $script:PortalService) { throw 'The start type is refused.' }
+        }
     }
 
-    It 'stops the page before the staff app and starts it after' {
+    It 'stops the page before the staff app and does not open it with an unverified staff app' {
         Set-MngServiceRunning $false
         Set-MngServiceRunning $true
-        ($script:steps -join ',') | Should BeExactly 'GSSGPortal-fixture-False,GSSGManager-fixture-False,GSSGManager-fixture-True,GSSGPortal-fixture-True'
+        ($script:steps -join ',') | Should BeExactly 'GSSGPortal-fixture-False,GSSGManager-fixture-False,GSSGManager-fixture-True'
     }
 
     It 'does not switch files while the page may still hold them' {
@@ -1285,19 +1290,30 @@ Describe 'mng and the employee page service' {
         ($script:steps -join ',') | Should BeExactly 'GSSGPortal-fixture-False'
     }
 
-    It 'keeps a started staff app when only the page fails' {
+    It 'still stops a staff app that must stop when the page does not' {
         $script:portalFails = $true
-        $warnings = Set-MngServiceRunning $true 3>&1
-        ($warnings | Out-String) | Should Match 'The employee page is not running: The page is broken.'
-        $script:steps[0] | Should BeExactly 'GSSGManager-fixture-True'
+        { Set-MngServiceRunning $false -Always } | Should Throw 'The page is broken.'
+        ($script:steps -join ',') | Should BeExactly 'GSSGPortal-fixture-False,GSSGManager-fixture-False'
+    }
+
+    It 'opens the page and makes it automatic' {
+        Start-MngPortal
+        ($script:steps -join ',') | Should BeExactly 'GSSGPortal-fixture-Automatic,GSSGPortal-fixture-True'
+    }
+
+    It 'only warns when the page or its start type fails' {
+        $script:portalFails = $true
+        $warnings = Start-MngPortal 3>&1
+        ($warnings | Out-String) | Should Match 'The employee page is not running'
+        Set-MngAutoStart $true
+        $script:steps[-1] | Should BeExactly 'GSSGManager-fixture-Automatic'
     }
 
     It 'leaves a page closed by an operator closed' {
         $script:portalStart = 4
-        Set-MngServiceRunning $false
-        Set-MngServiceRunning $true
-        Set-MngAutoStart $true
-        ($script:steps -join ',') | Should BeExactly 'GSSGPortal-fixture-False,GSSGManager-fixture-False,GSSGManager-fixture-True,GSSGManager-fixture-Automatic'
+        Start-MngPortal
+        Set-MngAutoStart $false
+        ($script:steps -join ',') | Should BeExactly 'GSSGManager-fixture-Manual'
     }
 
     It 'does not let a reboot start the page on half-switched files' {
@@ -1309,6 +1325,7 @@ Describe 'mng and the employee page service' {
         $script:portalStart = $null
         Set-MngServiceRunning $false
         Set-MngServiceRunning $true
+        Start-MngPortal
         Set-MngAutoStart $false
         ($script:steps -join ',') | Should BeExactly 'GSSGManager-fixture-False,GSSGManager-fixture-True,GSSGManager-fixture-Manual'
     }

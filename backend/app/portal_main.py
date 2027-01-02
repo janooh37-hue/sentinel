@@ -41,7 +41,13 @@ _HEADERS = {
 
 
 class _OnlyThisAddress:
-    """Answer for the page's own address alone, and add the security headers."""
+    """Answer for the page's own address alone, and add the security headers.
+
+    Two requests never reach the file routes. On Windows a backslash in an asset path
+    can name another computer, which Starlette would contact before refusing it. And this
+    Starlette parses a long ``Range`` header slowly enough to hold up every visitor; the
+    page never asks for part of a file.
+    """
 
     def __init__(self, app: ASGIApp, host: str) -> None:
         self.app = app
@@ -51,9 +57,14 @@ class _OnlyThisAddress:
         if scope["type"] == "lifespan":
             await self.app(scope, receive, send)
             return
-        if scope["type"] != "http" or Headers(scope=scope).get("host", "").lower() != self.host:
+        if (
+            scope["type"] != "http"
+            or Headers(scope=scope).get("host", "").lower() != self.host
+            or "\\" in scope["path"]
+        ):
             await PlainTextResponse("Not found", status_code=404)(scope, receive, send)
             return
+        scope["headers"] = [header for header in scope["headers"] if header[0] != b"range"]
 
         async def with_headers(message: Message) -> None:
             if message["type"] == "http.response.start":

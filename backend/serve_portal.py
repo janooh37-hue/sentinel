@@ -9,6 +9,7 @@ scripts/mng.ps1 name it too.
 
 from __future__ import annotations
 
+import copy
 import sys
 from pathlib import Path
 
@@ -18,17 +19,25 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import uvicorn  # noqa: E402
+from uvicorn.config import LOGGING_CONFIG  # noqa: E402
 
 HOST = "127.0.0.1"
 PORT = 8767
 
 
 def build_config() -> uvicorn.Config:
+    # Only stderr, which the service writes to portal-stderr.log: gssg.log belongs to the
+    # staff app, and two programs must not rotate one file.
+    logs = copy.deepcopy(LOGGING_CONFIG)
+    logs["formatters"]["default"]["fmt"] = "%(asctime)s %(levelname)s %(name)s: %(message)s"
+    logs["formatters"]["default"]["use_colors"] = False
+    logs["root"] = {"handlers": ["default"], "level": "WARNING"}
     return uvicorn.Config(
         "app.portal_main:create_portal_app",
         factory=True,
         host=HOST,
         port=PORT,
+        log_config=logs,
         log_level="info",
         access_log=False,
         lifespan="on",
