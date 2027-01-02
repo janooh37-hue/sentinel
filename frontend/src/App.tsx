@@ -960,19 +960,15 @@ function App(): React.JSX.Element {
   const [router] = useState(() => createBrowserRouter([{
     path: '*',
     element: (
-      // Inside the route: outside it, the router catches a page crash first and shows its own
-      // untranslated developer screen, and no crash report is filed.
-      <ErrorBoundary>
-        <KeyboardShortcutsProvider>
-          <TooltipProvider delayDuration={400} skipDelayDuration={150}>
-            <RecordDeleteProvider>
-              <MigrationGate>
-                <Shell />
-              </MigrationGate>
-            </RecordDeleteProvider>
-          </TooltipProvider>
-        </KeyboardShortcutsProvider>
-      </ErrorBoundary>
+      <KeyboardShortcutsProvider>
+        <TooltipProvider delayDuration={400} skipDelayDuration={150}>
+          <RecordDeleteProvider>
+            <MigrationGate>
+              <Shell />
+            </MigrationGate>
+          </RecordDeleteProvider>
+        </TooltipProvider>
+      </KeyboardShortcutsProvider>
     ),
   }]))
   return (
