@@ -18,6 +18,7 @@ permissions:
 # Public: GitHub's machines, free. Private: the CI_RUNNER variable sends the Linux jobs to
 # the owner's own computer (docs/ci-runner.md); without it they use paid GitHub minutes. A
 # public repository ignores the variable: a stranger's pull request must not reach that computer.
+# The time limits free a stuck runner: there are few of them on one computer.
 jobs:
   scope:
     runs-on: ${{ github.event.repository.private && vars.CI_RUNNER || 'ubuntu-latest' }}
@@ -36,6 +37,7 @@ jobs:
 
   backend-static:
     runs-on: ${{ github.event.repository.private && vars.CI_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
@@ -99,6 +101,7 @@ jobs:
   # on two. The static jobs stay on x64, where one busy core is faster.
   backend-tests-shard:
     runs-on: ${{ github.event.repository.private && vars.CI_RUNNER || 'ubuntu-24.04-arm' }}
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -151,6 +154,7 @@ jobs:
   # frontend fails the PR instead of aborting `mng deploy`.
   frontend-static:
     runs-on: ${{ github.event.repository.private && vars.CI_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: frontend
@@ -196,6 +200,7 @@ jobs:
   # Let Vitest partition discovery, so new files are covered without a path list.
   frontend-tests-shard:
     runs-on: ${{ github.event.repository.private && vars.CI_RUNNER || 'ubuntu-24.04-arm' }}
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
