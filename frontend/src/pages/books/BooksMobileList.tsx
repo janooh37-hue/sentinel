@@ -138,8 +138,9 @@ export function BooksMobileList({
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false)
   const bulkDelete = (): void => {
     if (deletableRows.length === 0) return
-    scheduleDelete(deletableRows.map((row) => ({ id: row.id, ref: row.ref_number })))
+    // Only the newest notice stays open, so the one holding Undo is raised last.
     if (skippedCount > 0) toast(t('books.list.skippedMany', { count: skippedCount }))
+    scheduleDelete(deletableRows.map((row) => ({ id: row.id, ref: row.ref_number })))
     setPicked(new Set())
   }
 
