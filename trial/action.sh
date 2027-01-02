@@ -2,7 +2,7 @@
 act() { local d=$1; shift; local e=(); for kv in "$@"; do e+=("INPUT_$kv"); done
   : > /tmp/p; : > /tmp/e; : > /tmp/o
   env "${e[@]}" GITHUB_PATH=/tmp/p GITHUB_ENV=/tmp/e GITHUB_OUTPUT=/tmp/o GITHUB_STATE=/tmp/s GITHUB_STEP_SUMMARY=/tmp/ss RUNNER_TEMP=/tmp/rt RUNNER_OS=Linux RUNNER_ARCH=X64 GITHUB_WORKSPACE=$PWD GITHUB_SERVER_URL=https://github.com GITHUB_API_URL=https://api.github.com \
-    "$(ls -d ~/actions-runner/externals/node2*/bin/node | tail -1)" "$d"
+    "$HOME/actions-runner/externals/node24/bin/node" "$d"
   while read -r l; do [ -n "$l" ] && export PATH="$l:$PATH"; done < /tmp/p
   python3 - <<'P' > /tmp/exp
 import re,shlex
