@@ -72,16 +72,26 @@ function Assert-PageOwner {
     }
 }
 
+function Revoke-PageAccess {
+    # Also in folders that GSSGManager used at an earlier install. Access goes before blocks.
+    $folders = @((Get-NssmParameters $ServiceName).PageFolders) + @($data, $logDir) | Where-Object { $_ } | Select-Object -Unique
+    $paths = @($root) + @($folders) + @($folders | ForEach-Object { Join-Path $_ 'portal_files' })
+    foreach ($folder in $folders) {
+        if (Test-Path -LiteralPath $folder) {
+            $paths += Get-ChildItem -LiteralPath $folder -File -Force | ForEach-Object { $_.FullName }
+        }
+    }
+    foreach ($path in $paths) {
+        if (Test-Path -LiteralPath $path) { Invoke-Icacls $path /remove $account }
+    }
+}
+
 function Uninstall-Page {
     if (-not (Test-Path -LiteralPath $serviceKey)) { throw "$ServiceName is not installed." }
     Assert-PageOwner
     Set-Service -Name $ServiceName -StartupType Disabled
     Stop-Service -Name $ServiceName
-    # The access goes before the blocks.
-    $files = Get-ChildItem -LiteralPath $data -File -Force | ForEach-Object { $_.FullName }
-    foreach ($path in @($root, $data, $logDir, $uploads) + @($files)) {
-        if (Test-Path -LiteralPath $path) { Invoke-Icacls $path /remove $account }
-    }
+    Revoke-PageAccess
     Invoke-Nssm remove $ServiceName confirm
     Write-Host "Removed $ServiceName." -ForegroundColor Green
 }
@@ -99,7 +109,8 @@ function Install-Page {
     if ($null -eq $staff) { throw 'GSSGManager is not installed. Run scripts\install-service.ps1 first.' }
     if ((Get-Service -Name 'GSSGManager').Status -ne 'Running') { throw 'GSSGManager is stopped. Run mng start first.' }
     # Without it the page refuses to start, and NSSM would restart it forever.
-    $settings = @(Get-Content -LiteralPath (Join-Path $root '.env')) + @($staff.AppEnvironment) + @($staff.AppEnvironmentExtra)
+    $dotenv = Join-Path $root '.env'
+    $settings = @(if (Test-Path -LiteralPath $dotenv) { Get-Content -LiteralPath $dotenv }) + @($staff.AppEnvironment) + @($staff.AppEnvironmentExtra)
     if (-not ($settings -match '^\s*GSSG_PORTAL_HOST\s*=\s*[^\s#]')) {
         throw 'Set GSSG_PORTAL_HOST (e.g. helpdesk.gssg.app) in .env and run mng restart first.'
     }
@@ -139,6 +150,8 @@ function Install-Page {
     & sc.exe config $ServiceName obj= $account | Out-Null
     if ($LASTEXITCODE -ne 0) { throw "Could not run $ServiceName as $account (exit $LASTEXITCODE)." }
     Write-Host "Giving $account its file rights ..."
+    Revoke-PageAccess
+    Set-ItemProperty -LiteralPath $key -Name PageFolders -Value ([string[]]@($data, $logDir)) -Type MultiString
     # The blocks come first, so no moment exists without them. They stay on a file when mng
     # replaces it. The staff app makes the mailbox key on first use, so make it now.
     if (-not (Test-Path -LiteralPath $mailKey)) {
