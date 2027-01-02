@@ -28,6 +28,7 @@ import leavePermitArtwork from '@/assets/service-icons/leave-permit.webp'
 import loanRequestArtwork from '@/assets/service-icons/loan-request.webp'
 import manpowerRequisitionArtwork from '@/assets/service-icons/manpower-requisition.webp'
 import materialRequestArtwork from '@/assets/service-icons/material-request.webp'
+import messageArtwork from '@/assets/service-icons/message.webp'
 import nationalServiceArtwork from '@/assets/service-icons/national-service.webp'
 import passportReleaseArtwork from '@/assets/service-icons/passport-release.webp'
 import passportReleaseListArtwork from '@/assets/service-icons/passport-release-list.webp'
@@ -83,6 +84,7 @@ export type ServiceArtworkId =
   | 'loan-request'
   | 'manpower-requisition'
   | 'material-request'
+  | 'message'
   | 'national-service'
   | 'passport-release'
   | 'passport-release-list'
@@ -158,6 +160,7 @@ const ARTWORK_SRC: Record<ServiceArtworkId, string> = {
   'loan-request': loanRequestArtwork,
   'manpower-requisition': manpowerRequisitionArtwork,
   'material-request': materialRequestArtwork,
+  message: messageArtwork,
   'national-service': nationalServiceArtwork,
   'passport-release': passportReleaseArtwork,
   'passport-release-list': passportReleaseListArtwork,
@@ -209,11 +212,12 @@ const MOTION_BY_ARTWORK: Partial<Record<ServiceArtworkId, ServiceMotion>> = {
 interface ServiceArtworkProps {
   artwork: ServiceArtworkId
   className?: string
-  size?: 'dashboard' | 'gallery' | 'row' | 'inline'
+  size?: 'dashboard' | 'menu' | 'gallery' | 'row' | 'inline'
 }
 
 const SIZE_CLASS_NAME: Record<NonNullable<ServiceArtworkProps['size']>, string> = {
   dashboard: 'h-14 w-14',
+  menu: 'h-11 w-11',
   gallery: 'h-8 w-8',
   row: 'h-6 w-6',
   inline: 'h-4 w-4',

@@ -14,7 +14,7 @@ import { FolderButton } from '../outlook/FolderRail'
 import { toastFolderError } from '../useBookFolders'
 import { FolderRules } from './FolderRules'
 import { FolderStructureDialog } from './FolderStructureDialog'
-import { FOLDERS, POST_DRAG_TYPE, folderApi, folderTree, invalidateFolderData, usePostFolders } from './folderApi'
+import { FOLDERS, POST_DRAG_TYPE, folderApi, folderTree, invalidateFolderData, useFolderRules, usePostFolders } from './folderApi'
 import type { FolderDepartment, PostFolder } from './folderApi'
 
 type EditAction = 'rename' | 'move' | 'delete' | 'audience'
@@ -27,10 +27,11 @@ export function PostFolders({ selected, onSelect, department = null }: {
   selected: number | null
   onSelect: (id: number | null) => void
   department?: string | null
-}): React.JSX.Element {
+}): React.JSX.Element | null {
   const { t, i18n } = useTranslation()
   const qc = useQueryClient()
   const query = usePostFolders(department)
+  const rules = useFolderRules('post')
   const [editor, setEditor] = useState<Editor | null>(null)
   const [dropTarget, setDropTarget] = useState<number | null>(null)
   const returnFocus = useRef<HTMLElement | null>(null)
@@ -54,6 +55,8 @@ export function PostFolders({ selected, onSelect, department = null }: {
     setEditor(target)
   }
   const visibleGroups = groups.filter(group => group.can_manage || group.folders.length > 0)
+  // Nothing to open, manage or write rules for: no empty heading.
+  if (query.isSuccess && rules.isSuccess && selected === null && !visibleGroups.length && !groups.some(group => group.can_make_rules) && !rules.data.length) return null
   return <section className="mx-1 mt-2 shrink-0 space-y-0.5 border-t border-rail-line! pt-2" aria-label={t(`${FOLDERS}.postFolders`)} ref={root}>
     <h3 className="px-1 pb-1 text-xs font-semibold text-rail-text">{t(`${FOLDERS}.postFolders`)}</h3>
     {selected !== null && <FolderButton icon={<Folder className="h-4 w-4" aria-hidden />} label={t(`${FOLDERS}.clearFolder`)} active={false} onClick={() => onSelect(null)} />}
