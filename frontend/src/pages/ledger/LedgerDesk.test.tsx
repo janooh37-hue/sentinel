@@ -301,6 +301,15 @@ describe('Books Ledger desk', () => {
     expect(await screen.findByRole('button', { name: /^Personnel/ })).toBeVisible()
   })
 
+  it('keeps folders open in the wide rail after they are opened in the drawer', async () => {
+    mount()
+    await userEvent.click((await screen.findAllByRole('button', { name: /^Inbox/ })).find(item => item.getAttribute('aria-haspopup') === 'dialog')!)
+    const drawer = await screen.findByRole('dialog')
+    await userEvent.click(within(drawer).getByRole('button', { name: 'Settings' }))
+    await userEvent.click(within(drawer).getByRole('button', { name: 'Close' }))
+    expect(await screen.findByRole('button', { name: 'Settings' })).toHaveAttribute('aria-expanded', 'true')
+  })
+
   it('shows a filing rule notice while folders are closed', async () => {
     const answer = vi.mocked(globalThis.fetch).getMockImplementation()!
     vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => String(input).includes('/folders/record/rules')

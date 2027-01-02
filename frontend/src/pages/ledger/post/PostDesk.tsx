@@ -27,6 +27,7 @@ import { useDeskSelection } from '../useDeskSelection'
 import { FolderActions } from '../folders/FolderActions'
 import { PostFolders } from '../folders/PostFolders'
 import { RailFolders } from '../folders/RailFolders'
+import { useFoldersOpen } from '../folders/useFoldersOpen'
 import { RecordFolderHeader } from '../folders/RecordFolderHeader'
 import { RecordFolders } from '../folders/RecordFolders'
 import { POST_DRAG_TYPE } from '../folders/folderApi'
@@ -346,6 +347,7 @@ export function PostDesk({ direct, settings }: {
   // The boxes show one department at a time. Its switch stays in sight while that can leave out
   // another shared inbox, or what the person wrote for another of their departments.
   const switchInSight = shared.length > 1 || (shared.length === 1 && mine.some(key => !shared.includes(key)))
+  const [foldersOpen, setFoldersOpen] = useFoldersOpen(folder ? `post:${folder}` : recordFolder ? `record:${recordFolder}` : shared.length > 0 && !switchInSight && !department ? 'all' : null)
   const departments = <div className="mx-1 mt-1.5 grid min-w-0 shrink-0 gap-1.5 border-t border-rail-line! pt-2">
     <span className="px-1 text-xs font-medium text-rail-text">{t(desk + 'department')}</span>
     <Select value={department ? `dept:${department}` : 'all'}
@@ -382,8 +384,7 @@ export function PostDesk({ direct, settings }: {
       </Fragment>
     })}
     {switchInSight && departments}
-    <RailFolders key={user?.id} shared={!!directory.data && !personal}
-      active={folder ? `post:${folder}` : recordFolder ? `record:${recordFolder}` : shared.length > 0 && !switchInSight && !department ? 'all' : null}>
+    <RailFolders open={foldersOpen} onOpenChange={setFoldersOpen} shared={!!directory.data && !personal}>
       {shared.length > 0 && !switchInSight && departments}
       {directory.data && !personal && <PostFolders selected={folder} onSelect={id => choose('inbox', id)} department={department} />}
       <RecordFolders selected={recordFolder} onSelect={chooseRecords} />

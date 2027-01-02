@@ -2,37 +2,21 @@ import { useEffect, useId, useState, type ReactNode } from 'react'
 import { ChevronDown, CircleAlert, Settings } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
-import { useAuth } from '@/lib/authContext'
 import { cn } from '@/lib/utils'
 
 import { BOOK_DRAG_TYPE } from '../useBookFolders'
 import { FOLDERS, POST_DRAG_TYPE, useFolderRules } from './folderApi'
 
-const storageKey = (account: number): string => `gssg.ledger.folders.${account}`
-
-/**
- * Folders and filing rules, closed until the person opens them, so the rail starts
- * with the boxes alone. The choice is kept per account on this device.
- */
-export function RailFolders({ active, shared, children }: {
-  /** The folder or filter in use here. Following one opens the section. */
-  active: string | null
+/** Folders and filing rules, closed until the person opens them, so the rail starts with the boxes alone. */
+export function RailFolders({ open, onOpenChange, shared, children }: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
   /** The person has department folders, which carry their own rules. */
   shared: boolean
   children: ReactNode
 }): React.JSX.Element {
   const { t } = useTranslation()
-  const { user } = useAuth()
   const id = useId()
-  const account = user?.id
-  const [open, setOpen] = useState(() => {
-    try { return account !== undefined && localStorage.getItem(storageKey(account)) === 'true' } catch { return false }
-  })
-  const [followed, setFollowed] = useState<string | null>(null)
-  if (active !== followed) {
-    setFollowed(active)
-    if (active) setOpen(true)
-  }
   // A dragged row needs somewhere to land, so the folders show until it is dropped.
   const [dragging, setDragging] = useState(false)
   useEffect(() => {
@@ -57,8 +41,7 @@ export function RailFolders({ active, shared, children }: {
   function toggle(): void {
     // A row removed mid-drag never reports its end, so a press also clears the drag.
     setDragging(false)
-    setOpen(!shown)
-    try { if (account !== undefined) localStorage.setItem(storageKey(account), String(!shown)) } catch { /* Kept for this visit only. */ }
+    onOpenChange(!shown)
   }
   return <div className="mt-auto shrink-0 pt-2">
     <button type="button" aria-expanded={shown} aria-controls={id} onClick={toggle}
