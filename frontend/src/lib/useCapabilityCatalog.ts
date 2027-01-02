@@ -45,13 +45,6 @@ function validateCatalog(value: unknown): CapabilityRead[] {
 export const capabilityCatalogKey = (userId: number) =>
   ['capability-catalog', userId] as const
 
-export type CapabilityRequestState =
-  | { kind: 'loading'; entry: null }
-  | { kind: 'error'; entry: null }
-  | { kind: 'unknown'; entry: null }
-  | { kind: 'not_requestable'; entry: CapabilityRead }
-  | { kind: 'requestable'; entry: CapabilityRead }
-
 export interface LocalizedCapabilityText {
   label: string
   description: string
@@ -90,7 +83,6 @@ export interface CapabilityCatalog {
   refetch: () => Promise<unknown>
   entries: readonly CapabilityRead[]
   byId: ReadonlyMap<string, CapabilityRead>
-  requestState: (id: string) => CapabilityRequestState
 }
 
 export function useCapabilityCatalog(): CapabilityCatalog {
@@ -117,15 +109,5 @@ export function useCapabilityCatalog(): CapabilityCatalog {
     refetch: query.refetch,
     entries,
     byId,
-    requestState: (id: string): CapabilityRequestState => {
-      if (status === 'loading') return { kind: 'loading', entry: null }
-      if (status === 'error') return { kind: 'error', entry: null }
-      const entry = byId.get(id)
-      if (!entry) return { kind: 'unknown', entry: null }
-      if (entry.sensitive || !entry.requestable) {
-        return { kind: 'not_requestable', entry }
-      }
-      return { kind: 'requestable', entry }
-    },
   }
 }

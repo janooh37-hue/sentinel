@@ -89,7 +89,7 @@ function EmployeeEditRecord({ id }: { id: string }): React.JSX.Element {
   }
 
   if (detail.isPending) return <div className="p-6 text-muted-foreground">{t('common.loading')}</div>
-  if (detail.error instanceof ApiError && detail.error.status === 404) return <NotFoundPage />
+  if (detail.error instanceof ApiError && (detail.error.status === 403 || detail.error.status === 404)) return <NotFoundPage />
   const loadError = detail.error && <EmployeeLoadError error={detail.error} retry={() => void detail.refetch()} />
   if (!detail.data || (detail.error instanceof ApiError && detail.error.status < 500)) return <>{loadError}</>
   const employee = detail.data.employee

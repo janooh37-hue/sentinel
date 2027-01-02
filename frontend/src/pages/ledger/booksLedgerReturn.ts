@@ -8,7 +8,7 @@
  */
 import type { SessionUser } from '@/lib/api'
 import { isQuickActionAllowed } from '@/lib/dashboardLayout'
-import { BOOKS_LEDGER_CAP } from '@/lib/paperAccess'
+import { BOOKS_LEDGER_CAP, canStartWordPaper } from '@/lib/paperAccess'
 import { scopedRoleOf } from '@/lib/scopedRole'
 
 /** The correspondence boxes of the desk, in rail order. */
@@ -45,8 +45,7 @@ const STATE_KEY = 'booksLedgerReturn'
  * finishes the Word session.
  */
 export function ledgerPaperServices(has: Has, user: User): LedgerPaperService[] {
-  if (scopedRoleOf(user) !== null || !has(BOOKS_LEDGER_CAP) || !has('books.create')
-    || !(has('books.edit') || has('books.author'))) return []
+  if (scopedRoleOf(user) !== null || !has(BOOKS_LEDGER_CAP) || !canStartWordPaper(has)) return []
   return LEDGER_PAPER_SERVICES.filter((service) => isQuickActionAllowed(service, has))
 }
 

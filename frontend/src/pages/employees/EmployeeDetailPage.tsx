@@ -246,7 +246,7 @@ export function EmployeeDetailPage(): React.JSX.Element {
       </div>
     )
   }
-  if (error instanceof ApiError && error.status === 404) return <NotFoundPage />
+  if (error instanceof ApiError && (error.status === 403 || error.status === 404)) return <NotFoundPage />
   const loadError = error && <EmployeeLoadError error={error} retry={() => void refetch()} />
   // A transient refresh failure must not unmount an editor or upload queue.
   if (!data || (error instanceof ApiError && error.status < 500)) return <>{loadError}</>

@@ -105,7 +105,7 @@ import { prefetchRouteForPath } from '@/lib/prefetchRoute'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { OwnReportSigner } from '@/components/application/OwnReportSigner'
 import { canViewFridayDuty, fridayDutyHref } from '@/lib/fridayDutyAccess'
-import { RECORDS_CAP, canOpenPapers, canSendEmail, canWriteCategory, editsOnlyOwnPapers } from '@/lib/paperAccess'
+import { RECORDS_CAP, canOpenPapers, canSendEmail, canStartService, canWriteCategory, editsOnlyOwnPapers } from '@/lib/paperAccess'
 import { canUseDocumentServices } from '@/lib/servicePermissions'
 import { useIsMobile } from '@/lib/useIsMobile'
 
@@ -453,9 +453,11 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
     () =>
       allTemplates.filter(
         (template) =>
-          !template.feature_minted && isQuickActionAllowed(template.id, has),
+          !template.feature_minted && isQuickActionAllowed(template.id, has) &&
+          // Correcting a paper opens the same form without starting a new one.
+          (scoped || reviseBookId !== null || canStartService(template.id, has)),
       ),
-    [allTemplates, has],
+    [allTemplates, has, reviseBookId, scoped],
   )
 
   const selectedTemplate = slug && !capabilitiesLoading ? resolveTemplateIdFromSlug(slug, templates) : null

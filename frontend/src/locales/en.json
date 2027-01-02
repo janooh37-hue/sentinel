@@ -536,8 +536,11 @@
     "skipToContent": "Skip to main content"
   },
   "notFound": {
-    "title": "Page not found",
-    "body": "This link may be old or mistyped, or the record was removed."
+    "title": "This page isn't available",
+    "body": "The link may be old or mistyped, or the record was removed. Open one of your pages below, or search for an answer.",
+    "home": "Go to Dashboard",
+    "help": "Open the help page",
+    "pages": "Your pages"
   },
   "editor": {
     "loadFailed": "Rich text editor could not load — using a plain text box.",
@@ -9815,22 +9818,6 @@
     "newItems": "{{n}} new",
     "listUpdated": "List updated, {{n}} new"
   },
-  "requireCap": {
-    "notRequestable": "Access to this area is managed by administrators and cannot be requested."
-  },
-  "perms": {
-    "locked": "You need permission for {{label}}. Click to request access.",
-    "request": {
-      "title": "Request permission",
-      "body": "You don't have permission to {{label}}. {{description}} Would you like to request access?",
-      "send": "Request",
-      "close": "Close",
-      "sent": "Request sent",
-      "pending": "A request is already pending for this permission"
-    },
-    "noAccessPage": "You don't have access to this page",
-    "requestAccess": "Request access"
-  },
   "dutySupervisors": {
     "title": "Notify supervisors",
     "subtitle": "Designations that receive alerts for this unit",
@@ -12168,6 +12155,14 @@
       "reopen": {
         "q": "What if my problem isn’t solved?",
         "a": "Open the conversation in “My feedback”. If “This doesn't solve my problem” is available, select it, explain what still goes wrong and choose “Reopen”."
+      },
+      "unavailable": {
+        "q": "Why isn’t a page available?",
+        "a": "The link may be old or mistyped, the record may have been removed, or the page belongs to another area of work. Check the link with the person who sent it, or start from your menu."
+      },
+      "work": {
+        "q": "How do I get another page for my work?",
+        "a": "Tell your manager which page you need and why. An administrator can add it to your menu."
       }
     },
     "form": {

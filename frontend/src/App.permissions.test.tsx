@@ -64,7 +64,6 @@ vi.mock('@/lib/api', async (importOriginal) => ({
       })),
     ]),
     postCrashReport: vi.fn().mockResolvedValue(undefined),
-    requestPermission: vi.fn().mockResolvedValue({}),
     listArmorySafes: vi.fn(),
     listArmoryItems: vi.fn(),
     listArmoryPapers: vi.fn(),
@@ -194,7 +193,7 @@ const routes = [
   ['/employees/G100/edit', ['employees.change_id'], 'employee-edit-page'],
   ['/services', ['documents.generate', 'books.view'], 'application-page'],
   ['/services', ['documents.generate', 'books.ledger'], 'application-page'],
-  ['/services/general_book', ['documents.generate', 'books.view'], 'application-page'],
+  ['/services/general_book', ['documents.generate', 'books.view', 'books.create', 'books.edit'], 'application-page'],
   ['/friday-duty?day=2026-12-18', ['friday_duty.manage'], 'friday-duty-page'],
   ['/friday-duty?day=2026-12-18', ['friday_duty.view'], 'friday-duty-page'],
   ['/services/temporary-duty-cover', ['workforce.duty_cover.manage'], 'temporary-duty-service-page'],
@@ -241,7 +240,6 @@ beforeEach(() => {
   capabilityState.allowed = new Set()
   capabilityState.isLoading = false
   sessionState.scoped_role = null
-  vi.mocked(api.requestPermission).mockClear()
   vi.mocked(useNotificationStream).mockClear()
   vi.mocked(api.listArmorySafes).mockReset().mockResolvedValue([])
 })
@@ -256,24 +254,23 @@ describe('App route capability gates', () => {
     window.history.pushState({}, '', path)
     render(<App />)
 
-    const denialCopy =
-      path === '/permissions' || path === '/employee-requests' || path.startsWith('/feedback-inbox')
-        ? 'Access to this area is managed by administrators and cannot be requested.'
-        : "You don't have access to this page"
-    expect(await screen.findByText(denialCopy)).toBeVisible()
+    expect(await screen.findByText("This page isn't available")).toBeVisible()
   })
 
   it.each([
-    ['/employees', "You don't have access to this page"],
-    ['/permissions', 'Access to this area is managed by administrators and cannot be requested.'],
-    ['/feedback-inbox/7', 'Access to this area is managed by administrators and cannot be requested.'],
-    ['/employee-requests', 'Access to this area is managed by administrators and cannot be requested.'],
-  ] as const)('offers no request action for the %s route denial state', async (path, copy) => {
+    [['books.create', 'books.author'], '/services/general_book', true],
+    [['books.create', 'books.edit'], '/services/report', true],
+    [[], '/services/general_book', false],
+    [['books.create'], '/services/report', false],
+    [['books.edit'], '/services/general_book', false],
+    [['books.edit'], '/services/general_book?revise=5', true],
+    [[], '/services/leave_application', true],
+  ] as const)('with %j opens %s: %s', async (extra, path, allowed) => {
+    capabilityState.allowed = new Set(['documents.generate', 'books.view', ...extra])
     window.history.pushState({}, '', path)
     render(<App />)
 
-    expect(await screen.findByText(copy)).toBeVisible()
-    expect(screen.queryByRole('button', { name: 'Request access' })).not.toBeInTheDocument()
+    expect(await screen.findByText(allowed ? 'application-page' : "This page isn't available")).toBeVisible()
   })
 
   it.each(routes)('renders %s with all required capabilities', async (path, capabilities, pageText) => {
@@ -285,7 +282,7 @@ describe('App route capability gates', () => {
   })
 
   it('preserves in-progress service input across the catalog for Friday managers with document access', async () => {
-    capabilityState.allowed = new Set(['friday_duty.manage', 'documents.generate', 'books.view'])
+    capabilityState.allowed = new Set(['friday_duty.manage', 'documents.generate', 'books.view', 'books.create', 'books.edit'])
     window.history.pushState({}, '', '/services/general_book')
     const user = userEvent.setup()
     render(<App />)
@@ -307,7 +304,7 @@ describe('App route capability gates', () => {
     capabilityState.allowed = new Set([capability])
     window.history.pushState({}, '', '/services')
     render(<App />)
-    expect(await screen.findByText("You don't have access to this page")).toBeVisible()
+    expect(await screen.findByText("This page isn't available")).toBeVisible()
     expect(screen.queryByText('application-page')).not.toBeInTheDocument()
   })
 
@@ -324,7 +321,7 @@ describe('App route capability gates', () => {
       render(<App />)
 
       if (allowed) expect(await screen.findByText('application-page')).toBeVisible()
-      else expect(await screen.findByText("You don't have access to this page")).toBeVisible()
+      else expect(await screen.findByText("This page isn't available")).toBeVisible()
     },
   )
 
@@ -334,7 +331,7 @@ describe('App route capability gates', () => {
       capabilityState.allowed = new Set([capability])
       window.history.pushState({}, '', '/duty-locations')
       const { unmount } = render(<App />)
-      expect(await screen.findByText("You don't have access to this page")).toBeVisible()
+      expect(await screen.findByText("This page isn't available")).toBeVisible()
       expect(screen.queryByText('duty-page')).not.toBeInTheDocument()
       unmount()
 
@@ -351,7 +348,7 @@ describe('App route capability gates', () => {
       window.history.pushState({}, '', '/employees/attendance')
       render(<App />)
 
-      expect(await screen.findByText("You don't have access to this page")).toBeVisible()
+      expect(await screen.findByText("This page isn't available")).toBeVisible()
       expect(screen.queryByText('attendance-page')).not.toBeInTheDocument()
     },
   )
@@ -363,7 +360,7 @@ describe('App route capability gates', () => {
       window.history.pushState({}, '', '/employees/company-stats')
       render(<App />)
 
-      expect(await screen.findByText("You don't have access to this page")).toBeVisible()
+      expect(await screen.findByText("This page isn't available")).toBeVisible()
       expect(screen.queryByText('company-stats-page')).not.toBeInTheDocument()
     },
   )
@@ -375,7 +372,7 @@ describe('App route capability gates', () => {
       window.history.pushState({}, '', '/services')
       render(<App />)
 
-      expect(await screen.findByText("You don't have access to this page")).toBeVisible()
+      expect(await screen.findByText("This page isn't available")).toBeVisible()
       expect(screen.queryByText('application-page')).not.toBeInTheDocument()
     },
   )
@@ -393,7 +390,7 @@ describe('App route capability gates', () => {
     window.history.pushState({}, '', '/services/general_book')
     render(<App />)
 
-    expect(await screen.findByText("You don't have access to this page")).toBeVisible()
+    expect(await screen.findByText("This page isn't available")).toBeVisible()
     expect(screen.queryByText('application-page')).not.toBeInTheDocument()
   })
 
@@ -413,7 +410,7 @@ describe('App route capability gates', () => {
       window.history.pushState({}, '', '/scan-back')
       render(<App />)
 
-      expect(await screen.findByText("You don't have access to this page")).toBeVisible()
+      expect(await screen.findByText("This page isn't available")).toBeVisible()
       expect(screen.queryByText('scanback-page')).not.toBeInTheDocument()
     },
   )
@@ -425,7 +422,7 @@ describe('App route capability gates', () => {
       window.history.pushState({}, '', '/vehicles/edit')
       render(<App />)
 
-      expect(await screen.findByText("You don't have access to this page")).toBeVisible()
+      expect(await screen.findByText("This page isn't available")).toBeVisible()
       expect(screen.queryByText('vehicle-edit-page')).not.toBeInTheDocument()
     },
   )
@@ -437,7 +434,7 @@ describe('App route capability gates', () => {
       window.history.pushState({}, '', '/holdings/store/deliveries/scan')
       render(<App />)
 
-      expect(await screen.findByText("You don't have access to this page")).toBeVisible()
+      expect(await screen.findByText("This page isn't available")).toBeVisible()
       expect(screen.queryByText('store-delivery-scan-page')).not.toBeInTheDocument()
     },
   )
@@ -449,7 +446,7 @@ describe('App route capability gates', () => {
       window.history.pushState({}, '', '/holdings/store/counts/new')
       render(<App />)
 
-      expect(await screen.findByText("You don't have access to this page")).toBeVisible()
+      expect(await screen.findByText("This page isn't available")).toBeVisible()
       expect(screen.queryByText('store-count-page')).not.toBeInTheDocument()
     },
   )
@@ -466,7 +463,7 @@ describe('App route capability gates', () => {
     render(<App />)
 
     expect(await screen.findByText('sign-run-page')).toBeVisible()
-    expect(screen.queryByText("You don't have access to this page")).not.toBeInTheDocument()
+    expect(screen.queryByText("This page isn't available")).not.toBeInTheDocument()
   })
 
   it('renders an assigned-record route for an authenticated user without book capabilities', async () => {
@@ -474,7 +471,7 @@ describe('App route capability gates', () => {
     render(<App />)
 
     expect(await screen.findByText('book-record-page')).toBeVisible()
-    expect(screen.queryByText("You don't have access to this page")).not.toBeInTheDocument()
+    expect(screen.queryByText("This page isn't available")).not.toBeInTheDocument()
   })
 
   it('renders the signature-placement route for an authenticated user without book capabilities', async () => {
@@ -482,7 +479,7 @@ describe('App route capability gates', () => {
     render(<App />)
 
     expect(await screen.findByText('signature-placement-page')).toBeVisible()
-    expect(screen.queryByText("You don't have access to this page")).not.toBeInTheDocument()
+    expect(screen.queryByText("This page isn't available")).not.toBeInTheDocument()
   })
 
   it.each([
@@ -523,7 +520,7 @@ describe('App route capability gates', () => {
     window.history.pushState({}, '', '/ledger/email')
     render(<App />)
 
-    expect(await screen.findByText("You don't have access to this page")).toBeVisible()
+    expect(await screen.findByText("This page isn't available")).toBeVisible()
     expect(screen.queryByText('email-page')).not.toBeInTheDocument()
   })
 
@@ -532,7 +529,7 @@ describe('App route capability gates', () => {
     window.history.pushState({}, '', '/books')
     render(<App />)
 
-    expect(await screen.findByText("You don't have access to this page")).toBeVisible()
+    expect(await screen.findByText("This page isn't available")).toBeVisible()
     expect(screen.queryByText('books-page')).not.toBeInTheDocument()
   })
 })
@@ -545,8 +542,8 @@ describe('App Assets landing route', () => {
     { caps: ['store.view', 'uniform.view', 'armory.view'], pathname: '/holdings/store', page: 'store-dashboard-page' },
     { caps: ['uniform.view', 'armory.view'], pathname: '/holdings/uniform', page: 'uniform-page' },
     { caps: ['armory.view'], pathname: '/holdings/armory', page: 'Armory store' },
-    { caps: ['armory.edit'], pathname: '/holdings/store', page: "You don't have access to this page" },
-    { caps: [], pathname: '/holdings/store', page: "You don't have access to this page" },
+    { caps: ['armory.edit'], pathname: '/holdings/store', page: "This page isn't available" },
+    { caps: [], pathname: '/holdings/store', page: "This page isn't available" },
   ])('chooses the viewable default section for $caps', async ({ caps, pathname, page }) => {
     capabilityState.allowed = new Set(caps)
     window.history.pushState({}, '', '/holdings')
@@ -587,19 +584,16 @@ describe('App Assets landing route', () => {
     window.history.pushState({}, '', pathname)
     render(<App />)
 
-    expect(await screen.findByText("You don't have access to this page")).toBeVisible()
+    expect(await screen.findByText("This page isn't available")).toBeVisible()
     expect(screen.queryByText(page)).not.toBeInTheDocument()
     expect(window.location.pathname).toBe(pathname)
   })
 
-  it('preserves the default Store access request when neither section is viewable', async () => {
+  it('shows the unavailable page when neither section is viewable', async () => {
     window.history.pushState({}, '', '/holdings')
     render(<App />)
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Request access' }))
-    fireEvent.click(await screen.findByRole('button', { name: 'Request' }))
-
-    await waitFor(() => expect(api.requestPermission).toHaveBeenCalledExactlyOnceWith('store.view'))
+    expect(await screen.findByText("This page isn't available")).toBeVisible()
     expect(window.location.pathname).toBe('/holdings/store')
     expect(screen.queryByText('store-dashboard-page')).not.toBeInTheDocument()
     expect(screen.queryByText('uniform-page')).not.toBeInTheDocument()
@@ -620,7 +614,7 @@ describe('App Armory route', () => {
     window.history.pushState({}, '', `/holdings/armory?tab=papers&paper=${handing.id}&print=1`)
     render(<App />)
 
-    expect(await screen.findByText('Access to this area is managed by administrators and cannot be requested.')).toBeVisible()
+    expect(await screen.findByText("This page isn't available")).toBeVisible()
     expect(screen.queryByRole('button', { name: 'Request access' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Print' })).not.toBeInTheDocument()
     expect(api.listArmorySafes).not.toHaveBeenCalled()
@@ -685,7 +679,7 @@ describe('App unknown paths', () => {
     window.history.pushState({}, '', '/nope')
     render(<App />)
 
-    expect(await screen.findByRole('heading', { level: 1, name: /page not found/i })).toBeVisible()
+    expect(await screen.findByRole('heading', { level: 1, name: "This page isn't available" })).toBeVisible()
     expect(screen.queryByText('dashboard-page')).not.toBeInTheDocument()
     expect(window.location.pathname).toBe('/nope')
   })

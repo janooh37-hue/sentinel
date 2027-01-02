@@ -40,6 +40,19 @@ export function editsOnlyOwnPapers(
   return !has('books.edit') && (has('books.author') || user?.role === 'correspondent')
 }
 
+/** Both are written in Word: starting one reserves a number, then opens its Word page. */
+const WORD_SERVICES: readonly string[] = ['General Book', 'Report']
+
+/** Start a paper in Word and finish it. Scoped roles write their Reports under their own rules. */
+export function canStartWordPaper(has: (capability: string) => boolean): boolean {
+  return has('books.create') && (has('books.edit') || has('books.author'))
+}
+
+/** Whether this service can be started, for someone without a scoped role. */
+export function canStartService(service: string, has: (capability: string) => boolean): boolean {
+  return !WORD_SERVICES.includes(service) || canStartWordPaper(has)
+}
+
 /** Writing a General Book does not depend on what the user may read in Records. */
 export function canWriteCategory(has: (capability: string) => boolean, code: string): boolean {
   return has(`books.writecategory.${code}`)

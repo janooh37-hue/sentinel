@@ -1166,7 +1166,8 @@ function BookRecordPageBody(): React.JSX.Element {
   // Banners yield the screen to the document in focus mode (desktop only).
   const hideBanners = focusMode
 
-  if (!Number.isFinite(bookId) || (error instanceof ApiError && error.status === 404)) {
+  // A record they may not open reads like one that does not exist.
+  if (!Number.isFinite(bookId) || (error instanceof ApiError && (error.status === 403 || error.status === 404))) {
     return <NotFoundPage />
   }
 

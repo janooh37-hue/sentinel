@@ -93,7 +93,6 @@ describe('Mirror editor bilingual copy', () => {
       'access.permissions.mirror.searchPeople',
       'access.permissions.mirror.openPreview',
       'access.permissions.mirror.closePreview',
-      'requireCap.notRequestable',
     ]
     for (const [locale, tree] of [['en', en], ['ar', ar]] as const) {
       for (const key of sharedKeys) {

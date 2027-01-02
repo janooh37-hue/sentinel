@@ -174,6 +174,8 @@ describe('ApplicationPage service permissions', () => {
       'documents.generate',
       'books.view',
       'books.service.General Book',
+      'books.create',
+      'books.edit',
       'books.service.Demo companion',
     ])
     renderPage()
@@ -222,6 +224,8 @@ describe('ApplicationPage service permissions', () => {
       'documents.generate',
       'books.view',
       'books.service.General Book',
+      'books.create',
+      'books.edit',
     ])
     renderPage('/services/demo_companion')
 
@@ -285,6 +289,8 @@ describe('ApplicationPage service permissions', () => {
       'documents.generate',
       'books.view',
       'books.service.General Book',
+      'books.create',
+      'books.edit',
     ])
     renderPage()
 
@@ -297,6 +303,8 @@ describe('ApplicationPage service permissions', () => {
       'documents.generate',
       'books.view',
       'books.service.General Book',
+      'books.create',
+      'books.edit',
       'documents.duty_transfer',
       'leaves.view',
       'leaves.create',

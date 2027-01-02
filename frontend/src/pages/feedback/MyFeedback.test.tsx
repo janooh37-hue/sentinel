@@ -14,6 +14,10 @@ import { MyFeedbackPage } from './MyFeedbackPage'
 vi.mock('@/lib/useCapabilities', () => ({
   useCapabilities: () => ({ capabilities: new Set(), isLoading: false, has: () => false }),
 }))
+vi.mock('@/lib/authContext', async (load) => ({
+  ...(await load<object>()),
+  useAuth: () => ({ status: 'authed', user: { id: 7 } }),
+}))
 vi.mock('@/lib/toast', () => ({ toast: { error: vi.fn(), success: vi.fn() } }))
 
 const ITEM: FeedbackMineItem = {

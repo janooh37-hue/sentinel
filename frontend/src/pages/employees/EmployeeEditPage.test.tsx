@@ -9,6 +9,10 @@ import { EmployeeEditPage } from './EmployeeEditPage'
 import { EmployeeNotes } from './EmployeeNotes'
 
 const { has } = vi.hoisted(() => ({ has: vi.fn<(cap: string) => boolean>(() => true) }))
+vi.mock('@/lib/authContext', async (load) => ({
+  ...(await load<object>()),
+  useAuth: () => ({ status: 'authed', user: { id: 7 } }),
+}))
 vi.mock('@/lib/useCapabilities', () => ({ useCapabilities: () => ({ has }) }))
 vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 
