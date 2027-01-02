@@ -63,7 +63,8 @@ function Invoke-Icacls {
 
 if ($Uninstall) {
     Stop-Service -Name $ServiceName
-    foreach ($path in $root, $data, $logDir, $uploads, $mailKey) {
+    $files = Get-ChildItem -LiteralPath $data -File -Force | ForEach-Object { $_.FullName }
+    foreach ($path in @($root, $data, $logDir, $uploads) + @($files)) {
         if (Test-Path -LiteralPath $path) { Invoke-Icacls $path /remove $account }
     }
     Invoke-Nssm remove $ServiceName confirm
@@ -71,7 +72,8 @@ if ($Uninstall) {
     return
 }
 
-foreach ($file in $venvPy, $serve, (Join-Path $root 'backend\app\static\portal.html')) {
+# The receipt too: it must exist to be protected from the page.
+foreach ($file in $venvPy, $serve, (Join-Path $root 'backend\app\static\portal.html'), (Join-Path $root 'data\mng-deploy.json')) {
     if (-not (Test-Path -LiteralPath $file)) { throw "$file is missing. Run mng update first." }
 }
 $staff = Get-NssmParameters 'GSSGManager'
@@ -94,10 +96,13 @@ if (Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyCon
 New-Item -ItemType Directory -Force -Path $logDir, $uploads | Out-Null
 
 if (-not $installed) { Invoke-Nssm install $ServiceName $venvPy $serve }
+# A reboot must not start it before its account and file rights below are complete.
+Set-Service -Name $ServiceName -StartupType Manual
+$key = "HKLM:\SYSTEM\CurrentControlSet\Services\$ServiceName\Parameters"
 Invoke-Nssm set $ServiceName Application $venvPy
-Invoke-Nssm set $ServiceName AppParameters $serve
+# Straight to the registry: a native command loses the quotes that a path with spaces needs.
+Set-ItemProperty -LiteralPath $key -Name AppParameters -Value "`"$serve`"" -Type ExpandString
 Invoke-Nssm set $ServiceName AppDirectory $root
-Invoke-Nssm set $ServiceName Start SERVICE_AUTO_START
 Invoke-Nssm set $ServiceName AppStdout (Join-Path $logDir 'portal-stdout.log')
 Invoke-Nssm set $ServiceName AppStderr (Join-Path $logDir 'portal-stderr.log')
 Invoke-Nssm set $ServiceName AppRotateFiles 1
@@ -105,7 +110,6 @@ Invoke-Nssm set $ServiceName AppRotateBytes 5242880
 Invoke-Nssm set $ServiceName AppExit Default Restart
 Invoke-Nssm set $ServiceName AppRestartDelay 3000
 Invoke-Nssm set $ServiceName Description 'GSSG employee page (helpdesk.gssg.app, 127.0.0.1:8767).'
-$key = "HKLM:\SYSTEM\CurrentControlSet\Services\$ServiceName\Parameters"
 foreach ($name in 'AppEnvironment', 'AppEnvironmentExtra') {
     if ($staff.$name) { Set-ItemProperty -LiteralPath $key -Name $name -Value ([string[]]$staff.$name) -Type MultiString }
     else { Remove-ItemProperty -LiteralPath $key -Name $name -ErrorAction SilentlyContinue }
@@ -114,14 +118,27 @@ $pageData = (Get-MngConfig -Root $root -Service $ServiceName).DataDir
 if ($pageData -ine $data) { throw "The page would use $pageData, not the staff app's $data." }
 & sc.exe config $ServiceName obj= $account | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "Could not run $ServiceName as $account (exit $LASTEXITCODE)." }
-# Inherited from the checkout's root, so each update's new files and venv stay readable.
 Write-Host "Giving $account its file rights ..."
+# The blocks come first, so no moment exists without them. They stay on a file when mng
+# replaces it. The staff app makes the mailbox key on first use, so make it now.
+if (-not (Test-Path -LiteralPath $mailKey)) {
+    $env:GSSG_DATA_DIR = $data
+    & $venvPy -c "import sys; sys.path.insert(0, sys.argv[1]); from app.core.crypto import encrypt; encrypt('x')" (Join-Path $root 'backend')
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $mailKey)) { throw "Could not create $mailKey." }
+}
+Invoke-Icacls $mailKey /deny "${account}:F"
+# SQLite makes its -wal and -shm files again after each stop, so the page needs to write new
+# files in this folder. Everything else already in it stays read-only.
+Get-ChildItem -LiteralPath $data -File -Force |
+    Where-Object { $_.Name -notin 'gssg.db', 'gssg.db-wal', 'gssg.db-shm', '.email_key' } |
+    ForEach-Object { Invoke-Icacls $_.FullName /deny "${account}:(WD,AD,WEA,WA,DE)" }
+# Inherited from the checkout's root, so each update's new files and venv stay readable.
 Invoke-Icacls $root /grant "${account}:(OI)(CI)RX"
 Invoke-Icacls $data /grant "${account}:(OI)(CI)RX"
-Invoke-Icacls $data /grant "${account}:(OI)(NP)M"   # gssg.db and the files SQLite keeps beside it
+Invoke-Icacls $data /grant "${account}:(OI)(NP)M"
 Invoke-Icacls $logDir /grant "${account}:(OI)(CI)M"
 Invoke-Icacls $uploads /grant "${account}:(OI)(CI)M"
-if (Test-Path -LiteralPath $mailKey) { Invoke-Icacls $mailKey /deny "${account}:(R,W,D)" }
+Set-Service -Name $ServiceName -StartupType Automatic
 Start-Service -Name $ServiceName
 
 for ($i = 0; $i -lt 60; $i++) {

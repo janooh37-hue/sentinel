@@ -1302,6 +1302,7 @@ function Invoke-Update([switch] $Force, [switch] $Deploy) {
             if ($reuse -and $before -ceq $target -and -not $Force -and
                 (Test-MngAlreadyVerified $previous $target $config $bundle)) {
                 Write-Host "  Already verified: $target." -ForegroundColor Green
+                Start-MngPortal # The run that verified it may have died before this.
                 Show-MngStatus -Root $Root -Service $Service
                 return
             }

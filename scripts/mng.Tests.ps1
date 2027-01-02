@@ -632,6 +632,20 @@ Describe 'mng canonical release and recovery' {
         (Get-ReleaseReceipt).last_verified_sha | Should Be $script:gateTarget
     }
 
+    Context 'verified already' { # Its mocks must not reach the tests below.
+        It 'opens the employee page when the run that verified the release died before it did' {
+            Invoke-GateUpdate | Out-Null
+            $script:gateError | Should BeNullOrEmpty
+            $script:stopHead = $null
+            Mock Test-MngReuseBundle { $true }
+            Mock Test-MngAlreadyVerified { $true }
+            Mock Start-MngPortal {}
+            Invoke-GateUpdate | Should Match 'Already verified'
+            Assert-MockCalled Start-MngPortal -Scope It -Times 1 -Exactly
+            $script:stopHead | Should BeNullOrEmpty
+        }
+    }
+
     It 'accepts the latest successful job per required context after a partial rerun' {
         $oldJob = $script:jobs[0].PSObject.Copy()
         $oldJob.id = 999
