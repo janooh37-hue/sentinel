@@ -32,7 +32,6 @@ if str(ROOT) not in sys.path:
 import uvicorn  # noqa: E402
 
 from app.config import get_settings  # noqa: E402
-from app.main import create_app  # noqa: E402
 
 log = logging.getLogger("gssg.serve")
 
@@ -49,6 +48,9 @@ def build_config() -> uvicorn.Config:
             "GSSG_PORT must be a fixed non-zero port for the LAN service "
             "(0 is the desktop free-port probe sentinel). Set GSSG_PORT=8765."
         )
+    # Not at the top: Windows re-runs this file in each Word and certificate worker.
+    from app.main import create_app
+
     return uvicorn.Config(
         create_app(),
         host=settings.host,

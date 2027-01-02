@@ -35,7 +35,6 @@ import uvicorn  # noqa: E402
 import webview  # noqa: E402
 
 from app.config import get_settings  # noqa: E402
-from app.main import create_app  # noqa: E402
 
 log = logging.getLogger("gssg.bootstrap")
 
@@ -58,6 +57,9 @@ def _wait_for_server(port: int, timeout: float = 10.0) -> bool:
 
 
 def main() -> int:
+    # Not at the top: Windows re-runs this file in each Word and certificate worker.
+    from app.main import create_app
+
     settings = get_settings()
     port = settings.port or _probe_free_port()
 
