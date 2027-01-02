@@ -227,7 +227,7 @@ const CAPABILITIES = [
   'books.view', 'books.edit', 'books.create', 'books.submit', 'books.delete', 'books.approve',
   'books.delete_voided',
   'books.override_state', 'books.templates', 'documents.generate', 'documents.scan', 'email.manage',
-  'employees.view', 'ledger.view', 'settings.view', 'users.manage',
+  'employees.view', 'ledger.view', 'ledger.send', 'settings.view', 'users.manage',
   ...Object.values(SERVICES).flatMap((s) => [`books.service.${s.id}`, `books.servicerecords.${s.id}`]),
 ]
 
@@ -537,6 +537,7 @@ class RecordBackend {
         id: ME.id, email: 'me@example.invalid', employee_id: 'G1001', name_en: ME.en, name_ar: ME.ar,
         position: 'Records Officer', department: 'Records', photo_url: null, role: persona.role, status: 'active',
         is_admin: persona.isAdmin, is_manager: persona.isManager, has_signature: true, idle_lock_seconds: 1800, lock_layout: 'band',
+        scoped_role: persona.role === 'inmate_reporter' ? persona.role : null,
       }))
     }
     if (method === 'GET' && path === '/auth/me/capabilities') {
@@ -597,6 +598,7 @@ class RecordBackend {
         email_sync: { last_synced_at: null, enabled: false, interval_minutes: 15, incoming_today: 0 },
       }))
     }
+    if (method === 'GET' && path === '/feedback/mine') return void (await this.json(route, []))
     if (method === 'GET' && path === '/inmate-violations/statistics/awaiting-close') {
       return void (await this.json(route, { months: [] }))
     }
