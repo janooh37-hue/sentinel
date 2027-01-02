@@ -25,7 +25,7 @@ interface HelpHeaderProps {
 }
 
 /** No hook and no provider, so the crash screen can draw it after the whole app has failed. */
-export function HelpHeader({ icon: Icon, title, body, children, alert }: HelpHeaderProps): React.JSX.Element {
+function HelpHeader({ icon: Icon, title, body, children, alert }: HelpHeaderProps): React.JSX.Element {
   return (
     <header className="flex items-start gap-4" role={alert ? 'alert' : undefined}>
       <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-primary-soft text-primary-text">
@@ -40,8 +40,36 @@ export function HelpHeader({ icon: Icon, title, body, children, alert }: HelpHea
   )
 }
 
-export const HELP_PAGE = 'mx-auto flex max-w-[860px] flex-col gap-8 px-4 pb-12 pt-5 md:px-8 md:pt-8'
-export const HELP_HEADING = 'mb-3 text-base font-semibold text-foreground'
+const HELP_PAGE = 'mx-auto flex max-w-[860px] flex-col gap-8 px-4 pb-12 pt-5 md:px-8 md:pt-8'
+const HELP_HEADING = 'mb-3 text-base font-semibold text-foreground'
+
+/** The same page while nobody's session is known: no pages to list, only built-in questions. */
+export function HelpStandalone({ t, topics, details, ...header }: HelpHeaderProps & {
+  /** Passed in: after a crash there is no component tree to read it from. */
+  t: (key: string) => string
+  topics: readonly Topic[]
+  details?: ReactNode
+}): React.JSX.Element {
+  return (
+    <div className="h-dvh overflow-y-auto bg-background">
+      <main className={HELP_PAGE}>
+        <HelpHeader {...header} alert />
+        {details}
+        <section>
+          <h2 className={HELP_HEADING}>{t('feedback.faq.title')}</h2>
+          <div className="divide-y divide-border">
+            {topics.map((topic) => (
+              <details key={topic}>
+                <summary className="min-h-12 cursor-pointer py-3 text-sm font-medium text-foreground">{t(`feedback.faq.${topic}.q`)}</summary>
+                <p className="max-w-prose pb-4 text-sm leading-relaxed text-muted-foreground">{t(`feedback.faq.${topic}.a`)}</p>
+              </details>
+            ))}
+          </div>
+        </section>
+      </main>
+    </div>
+  )
+}
 
 interface HelpPageProps {
   icon: LucideIcon

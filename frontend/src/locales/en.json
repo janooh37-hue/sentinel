@@ -7280,7 +7280,7 @@
     },
     "boundary": {
       "title": "This page stopped working",
-      "body": "Reload to open it again. If it keeps happening, report it and the admin will look into it. You can also open another page below.",
+      "body": "Reload to open it again. If it keeps happening, report it and the admin will look into it. You can also open another page.",
       "copyDiagnostic": "Copy diagnostic",
       "reload": "Reload"
     }
@@ -12503,6 +12503,7 @@
   },
   "pageError": {
     "title": "This page couldn't load",
-    "body": "The connection may have dropped, or the system may be busy. Try again in a moment, open one of your pages below, or search for an answer."
+    "body": "The connection may have dropped, or the system may be busy. Try again in a moment, open one of your pages below, or search for an answer.",
+    "session": "We could not check your sign-in. The connection may have dropped, or the system may be restarting. Nothing has changed in your account. Wait a minute, then try again."
   }
 }

@@ -22,7 +22,7 @@ import { api } from '@/lib/api'
 import { copyToClipboard } from '@/lib/clipboard'
 import { ERROR_MESSAGE_MAX, type FeedbackMineDetail } from '@/lib/feedback'
 import i18n from '@/lib/i18n'
-import { HELP_HEADING, HELP_PAGE, HelpHeader, HelpPage } from '@/pages/HelpPage'
+import { HelpPage, HelpStandalone } from '@/pages/HelpPage'
 
 interface Props {
   children: ReactNode
@@ -161,27 +161,11 @@ export class ErrorBoundary extends Component<Props, State> {
       return <HelpPage icon={icon} title={title} body={body} topics={TOPICS} action={action}>{details}</HelpPage>
     }
     return (
-      <div className="h-dvh overflow-y-auto bg-background">
-        <main className={HELP_PAGE}>
-          <HelpHeader icon={icon} title={title} body={body} alert>
-            {action}
-            <a className={buttonVariants({ variant: 'secondary' })} href="/">{t('helpPage.home')}</a>
-            <a className={buttonVariants({ variant: 'secondary' })} href="/feedback/faq">{t('helpPage.help')}</a>
-          </HelpHeader>
-          {details}
-          <section>
-            <h2 className={HELP_HEADING}>{t('feedback.faq.title')}</h2>
-            <div className="divide-y divide-border">
-              {TOPICS.map((topic) => (
-                <details key={topic}>
-                  <summary className="min-h-12 cursor-pointer py-3 text-sm font-medium text-foreground">{t(`feedback.faq.${topic}.q`)}</summary>
-                  <p className="max-w-prose pb-4 text-sm leading-relaxed text-muted-foreground">{t(`feedback.faq.${topic}.a`)}</p>
-                </details>
-              ))}
-            </div>
-          </section>
-        </main>
-      </div>
+      <HelpStandalone t={t} icon={icon} title={title} body={body} topics={TOPICS} details={details}>
+        {action}
+        <a className={buttonVariants({ variant: 'secondary' })} href="/">{t('helpPage.home')}</a>
+        <a className={buttonVariants({ variant: 'secondary' })} href="/feedback/faq">{t('helpPage.help')}</a>
+      </HelpStandalone>
     )
   }
 }

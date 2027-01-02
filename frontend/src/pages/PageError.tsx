@@ -8,7 +8,7 @@ import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
 import { ApiError, apiErrorMessage } from '@/lib/api'
-import { HelpPage } from './HelpPage'
+import { HelpPage, HelpStandalone } from './HelpPage'
 import { NotFoundPage } from './NotFoundPage'
 
 const TOPICS = ['load', 'unsaved'] as const
@@ -33,5 +33,15 @@ export function PageError({ error, retry }: { error: unknown; retry: () => unkno
         }}>{t('common.retry')}</Button>
       }
     />
+  )
+}
+
+/** Before anyone is known to be signed in. The sign-in page here would read as a sign-out. */
+export function SessionError({ retry }: { retry: () => void }): React.JSX.Element {
+  const { t } = useTranslation()
+  return (
+    <HelpStandalone t={t} icon={CloudOff} title={t('pageError.title')} body={t('pageError.session')} topics={TOPICS}>
+      <Button onClick={retry}>{t('common.retry')}</Button>
+    </HelpStandalone>
   )
 }

@@ -15,6 +15,7 @@ import { RequireAnyCapability, RequireCapability } from '@/components/shell/Requ
 import { TopNav } from '@/components/shell/TopNav'
 import { ErrorBoundary } from '@/components/ui/error-boundary'
 import { NotFoundPage } from '@/pages/NotFoundPage'
+import { PageError, SessionError } from '@/pages/PageError'
 import { ShortcutsHelpDialog } from '@/components/ui/shortcuts-help'
 import { EmployeeLookupPage } from '@/pages/employees/EmployeeLookupPage'
 import { LoginPage } from '@/pages/auth/LoginPage'
@@ -320,7 +321,7 @@ function PaletteShortcut({ onSearch }: { onSearch?: () => void }): null {
 
 function Shell(): React.JSX.Element {
   const { t } = useTranslation()
-  const { status, logout, user } = useAuth()
+  const { status, logout, user, refetch } = useAuth()
   const dismissIconNotice = useHomeScreenIconNotice()
   const lockTimeoutMs = (user?.idle_lock_seconds ?? DEFAULT_IDLE_LOCK_SECONDS) * 1000
   const { locked, lock, unlock } = useLockState(status === 'authed', lockTimeoutMs)
@@ -332,7 +333,7 @@ function Shell(): React.JSX.Element {
   const menuButtonRef = useRef<HTMLButtonElement>(null)
   const role = scopedRoleOf(user)
   const scoped = role !== null
-  const { capabilities, has, isLoading: capabilitiesLoading } = useCapabilities()
+  const { capabilities, has, isLoading: capabilitiesLoading, retry: retryCapabilities } = useCapabilities()
   const normalizedPath = location.pathname.replace(/\/+$/, '') || '/'
   const waitingForScopedCapabilities = role === 'fleet_reporter' && capabilitiesLoading
   const routeAllowed = role === null || scopedRouteAllowed(role, normalizedPath, has)
@@ -379,6 +380,7 @@ function Shell(): React.JSX.Element {
       </div>
     )
   }
+  if (status === 'unknown') return <SessionError retry={() => void refetch()} />
   if (status === 'anon') {
     return (
       <>
@@ -436,7 +438,7 @@ function Shell(): React.JSX.Element {
                 signing in clears it too: a report may hold what the first one typed. */}
             <ErrorBoundary inShell resetKey={`${user?.id}:${location.pathname}`}>
             {waitingForScopedCapabilities ? <PageSuspenseFallback /> : !routeAllowed ? (
-              <Navigate to="/" replace />
+              retryCapabilities ? <PageError error={null} retry={retryCapabilities} /> : <NotFoundPage />
             ) : (
               <Routes>
               <Route path="/" element={<DashboardRoute />} />

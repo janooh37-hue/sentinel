@@ -10,7 +10,9 @@ const capabilityState = vi.hoisted(() => ({
   revision: 0,
   listeners: new Set<() => void>(),
 }))
-const sessionState = vi.hoisted(() => ({ scoped_role: null as 'inmate_reporter' | 'fleet_reporter' | null }))
+const sessionState = vi.hoisted(() => ({
+  scoped_role: null as 'inmate_reporter' | 'fleet_reporter' | null, status: 'authed', refetch: vi.fn(),
+}))
 
 vi.mock('@/lib/useCapabilities', () => ({
   useCapabilities: () => {
@@ -73,7 +75,10 @@ vi.mock('@/lib/api', async (importOriginal) => ({
 }))
 vi.mock('@/lib/AuthProvider', () => ({ AuthProvider: ({ children }: { children: React.ReactNode }) => children }))
 vi.mock('@/lib/authContext', () => ({
-  useAuth: () => ({ status: 'authed', user: { id: 999, scoped_role: sessionState.scoped_role }, logout: vi.fn() }),
+  useAuth: () => ({
+    status: sessionState.status, logout: vi.fn(), refetch: sessionState.refetch,
+    user: sessionState.status === 'authed' ? { id: 999, scoped_role: sessionState.scoped_role } : null,
+  }),
 }))
 vi.mock('@/lib/useIsMobile', () => ({ useIsMobile: () => false }))
 vi.mock('@/lib/useLockState', () => ({
@@ -240,6 +245,7 @@ beforeEach(() => {
   capabilityState.allowed = new Set()
   capabilityState.isLoading = false
   sessionState.scoped_role = null
+  sessionState.status = 'authed'
   vi.mocked(useNotificationStream).mockClear()
   vi.mocked(api.listArmorySafes).mockReset().mockResolvedValue([])
 })
@@ -669,6 +675,17 @@ describe('App unknown paths', () => {
   })
 })
 
+describe('App before the session is known', () => {
+  it('asks to try again instead of showing the sign-in page', async () => {
+    sessionState.status = 'unknown'
+    render(<App />)
+    expect(await screen.findByRole('heading', { level: 1, name: "This page couldn't load" })).toBeVisible()
+    expect(screen.queryByLabelText(/password/i)).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(sessionState.refetch).toHaveBeenCalledOnce()
+  })
+})
+
 describe('App scoped role routes', () => {
   it.each([
     { role: 'fleet_reporter', stream: false, push: true },
@@ -681,15 +698,15 @@ describe('App scoped role routes', () => {
     expect(useNotificationStream).toHaveBeenLastCalledWith(stream, { pushEnabled: push })
   })
 
-  it.each(['/employees', '/settings', '/vehicles/42', '/ledger', '/books/approvals', '/books/approvals/run'])('redirects a fleet reporter away from %s', async (path) => {
+  it.each(['/employees', '/settings', '/vehicles/42', '/ledger', '/books/approvals', '/books/approvals/run'])('shows a fleet reporter the unavailable page at %s', async (path) => {
     sessionState.scoped_role = 'fleet_reporter'
     // Even stale/broader capability data cannot widen the scoped shell.
     capabilityState.allowed = new Set(['employees.view', 'settings.view', 'ledger.view', 'books.view'])
     window.history.pushState({}, '', path)
     render(<App />)
 
-    expect(await screen.findByText('dashboard-page')).toBeVisible()
-    expect(window.location.pathname).toBe('/')
+    expect(await screen.findByRole('heading', { level: 1, name: "This page isn't available" })).toBeVisible()
+    expect(window.location.pathname).toBe(path)
   })
 
   it('waits for capabilities before deciding whether a fleet vehicle link is allowed', async () => {
@@ -712,7 +729,7 @@ describe('App scoped role routes', () => {
     expect(window.location.pathname).toBe('/vehicles/42')
   })
 
-  it('redirects a fleet vehicle link once resolved capabilities deny it', async () => {
+  it('shows the unavailable page at a fleet vehicle link once resolved capabilities deny it', async () => {
     sessionState.scoped_role = 'fleet_reporter'
     capabilityState.isLoading = true
     window.history.pushState({}, '', '/vehicles/42')
@@ -725,7 +742,7 @@ describe('App scoped role routes', () => {
       capabilityState.listeners.forEach((listener) => listener())
     })
 
-    expect(await screen.findByText('dashboard-page')).toBeVisible()
-    expect(window.location.pathname).toBe('/')
+    expect(await screen.findByRole('heading', { level: 1, name: "This page isn't available" })).toBeVisible()
+    expect(window.location.pathname).toBe('/vehicles/42')
   })
 })
