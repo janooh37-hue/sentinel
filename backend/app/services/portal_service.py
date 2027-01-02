@@ -239,13 +239,21 @@ def _id_anchor(employee: Employee, emirates_id: str) -> str:
 # ─── which way this person signs in ──────────────────────────────────────────
 
 
+def _send(phone: str, text: str) -> openwa_client.SendResult:
+    return openwa_client.send(phone, text, session=get_settings().openwa_portal_session)
+
+
+def _is_registered(phone: str) -> bool | None:
+    return openwa_client.is_registered(phone, session=get_settings().openwa_portal_session)
+
+
 def _has_whatsapp(phone: str) -> bool | None:
     """None when the gateway cannot say."""
     now = time.monotonic()
     known = _whatsapp_known.get(phone)
     if known is not None and known[1] > now:
         return known[0]
-    answer = openwa_client.is_registered(phone)
+    answer = _is_registered(phone)
     if answer is not None:
         _whatsapp_known[phone] = (answer, now + _WHATSAPP_SECONDS)
     return answer
@@ -357,7 +365,7 @@ def issue_code(db: Session, raw_number: str, browser_token: str) -> None:
     )
     db.commit()
     # Straight to the gateway: the message log keeps bodies, and a code must not be readable there.
-    if not openwa_client.send(phone, text).ok:
+    if not _send(phone, text).ok:
         log.warning("portal: a sign-in code could not be sent")
 
 
@@ -717,7 +725,7 @@ def announce_sign_in(employee_id: str, label: str) -> None:
 
 
 def _tell(phone: str, text: str) -> None:
-    if get_settings().openwa_enabled and not openwa_client.send(phone, text).ok:
+    if get_settings().openwa_enabled and not _send(phone, text).ok:
         log.warning("portal: a notice could not be sent")
 
 
@@ -1798,10 +1806,10 @@ def send_link(db: Session, user: User, employee_id: str) -> None:
         f"{url}\nرقمك الوظيفي: {employee.id}."
     )
     db.commit()
-    result = openwa_client.send(phone, text)
+    result = _send(phone, text)
     if result.unknown:
         raise AppError("PORTAL_SEND_UNKNOWN", "The message may have arrived.", http_status=502)
-    if result.not_registered and openwa_client.is_registered(phone) is False:
+    if result.not_registered and _is_registered(phone) is False:
         raise ValidationFailedError("PORTAL_NO_WHATSAPP", "This number is not on WhatsApp.")
     if not result.ok:
         raise AppError("PORTAL_NOT_SENT", "The message could not be sent.", http_status=502)

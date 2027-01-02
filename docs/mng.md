@@ -73,6 +73,21 @@ The service is stopped. The receipt (`data\mng-deploy.json`) names the database 
 
 `mng rollback` works only after an unverified deployment, and goes back one deployment. If the version before that was itself never verified, `mng` does not start it: the service stays stopped until a fix from `mng update` is verified. To undo a verified release, revert it through a PR.
 
+## The employee page
+
+Employees use a separate program on its own address, `https://helpdesk.gssg.app`. It is the Windows service `GSSGPortal` (`backend\serve_portal.py`, `127.0.0.1:8767`) on the same venv, code and database as the staff app. `mng` stops it before the staff app and starts it after, in every `stop`, `restart`, `update` and `rollback`. If only the employee page fails to start, `mng` prints a warning and keeps the staff release. `mng status` does not cover it: use `Get-Service GSSGPortal` and read `data\logs\portal-stderr.log`.
+
+To open it on a server, once, from an elevated PowerShell in the checkout:
+
+1. Add `GSSG_PORTAL_HOST=helpdesk.gssg.app` to `.env` and run `mng restart`.
+2. Run `.\scripts\install-portal-service.ps1`.
+3. Create the address: `cloudflared tunnel route dns gssg helpdesk.gssg.app`.
+4. Run `Restart-Service Cloudflared`, which reads the route in `deploy\cloudflared\config.yml`. `gssg.app` is unreachable from outside the office for a few seconds.
+
+To close it, run `Set-Service GSSGPortal -StartupType Disabled; Stop-Service GSSGPortal`. `mng` leaves a disabled page closed. Visitors then see a Cloudflare error.
+
+Sign-in codes leave through the office's WhatsApp number unless `GSSG_OPENWA_PORTAL_SESSION` names a second one: see [A second number for the employee page](../deploy/openwa/README.md#a-second-number-for-the-employee-page).
+
 ## Logs and configuration
 
 The default source is the UTF-8 JSON-lines application log (`gssg.log`, including up to five numbered rotations), under `GSSG_DATA_DIR\logs` or the checkout's `data\logs`. Use `-Level` as a minimum severity (`DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL`); `mng warnings` and `mng errors` select warning-or-higher and error-or-higher app records. `-Since` accepts an offset-bearing ISO timestamp or durations such as `30m`, `2h`, or `1d`. Filters apply before `-Tail`. A log tail reads at most 512 KiB of history; older matches can exist beyond that sample. `-Follow` emits new complete lines, including after rotation, and warns if its trailing read budget skips a rotation backlog. Use `-Tail 0 -Follow` to skip history and Ctrl+C to stop.

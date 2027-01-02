@@ -76,13 +76,15 @@ def _portal(api_db: Session, monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> 
     SENT.clear()
     WHATSAPP.clear()
     portal_service._whatsapp_known.clear()
-    monkeypatch.setattr(openwa_client, "is_registered", lambda phone: WHATSAPP.get(phone, True))
+    monkeypatch.setattr(
+        openwa_client, "is_registered", lambda phone, session: WHATSAPP.get(phone, True)
+    )
     monkeypatch.setattr(get_settings(), "openwa_enabled", True)
     monkeypatch.setattr(get_settings(), "portal_host", HOST)
     monkeypatch.setattr(get_settings(), "data_dir", tmp_path)
     (tmp_path / "logs").mkdir()
 
-    def send(phone: str, text: str) -> openwa_client.SendResult:
+    def send(phone: str, text: str, session: str) -> openwa_client.SendResult:
         SENT.append((phone, text))
         return openwa_client.SendResult(ok=True)
 
@@ -1242,7 +1244,7 @@ def test_invitation_reports_delivery_outcome(
 ) -> None:
     _employee(api_db, "G9001")
     WHATSAPP["+971501234567"] = registered
-    monkeypatch.setattr(openwa_client, "send", lambda *_: result)
+    monkeypatch.setattr(openwa_client, "send", lambda *_, **_kw: result)
     response = _client(api_db, _staff(api_db)).post(
         "/api/v1/employee-requests/page/send", json={"employee_id": "G9001"}
     )
@@ -1263,6 +1265,33 @@ def test_mobile_notice_respects_disabled_whatsapp(
     )
     assert result.status_code == 200
     assert SENT == []
+
+
+def test_everything_the_page_sends_leaves_through_its_own_number(
+    api_db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    used: list[tuple[str, str]] = []
+
+    def is_registered(phone: str, session: str) -> bool:
+        used.append(("check", session))
+        return True
+
+    def send(phone: str, text: str, session: str) -> openwa_client.SendResult:
+        SENT.append((phone, text))
+        used.append(("send", session))
+        return openwa_client.SendResult(ok=True)
+
+    monkeypatch.setattr(openwa_client, "is_registered", is_registered)
+    monkeypatch.setattr(openwa_client, "send", send)
+    monkeypatch.setattr(get_settings(), "openwa_portal_session", "portal")
+    _employee(api_db, "G9001")
+    page = _sign_in(api_db, "G9001")
+    asked = page.post("/api/v1/portal/mobile", json={"mobile": "0507654321"}).json()
+    office = _client(api_db, _staff(api_db))
+    office.post(f"/api/v1/employee-requests/{asked['id']}/accept", json={"identity_checked": True})
+    office.post("/api/v1/employee-requests/page/send", json={"employee_id": "G9001"})
+    # The number check, then the code, the notice about the new mobile, and the page's link.
+    assert used == [("check", "portal")] + [("send", "portal")] * 3
 
 
 def test_page_says_so_when_codes_cannot_be_sent(

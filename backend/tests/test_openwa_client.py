@@ -145,6 +145,26 @@ def test_is_registered_true():
     assert openwa_client.is_registered("971500000000") is True
 
 
+def test_a_named_session_replaces_the_office_number():
+    import json
+
+    seen = []
+
+    def handler(req):
+        body = json.loads(req.content) if req.content else {}
+        seen.append(
+            body.get("session") or req.url.params.get("session") or req.url.path.split("/")[-1]
+        )
+        return httpx.Response(200, json={"id": "x", "numberExists": True, "status": "WORKING"})
+
+    _mock(handler)
+    assert openwa_client.send("971500000000", "hi", session="portal").ok
+    assert openwa_client.is_registered("971500000000", session="portal") is True
+    assert openwa_client.health("portal") is True
+    assert openwa_client.health() is True
+    assert seen == ["portal", "portal", "portal", "default"]
+
+
 def test_is_registered_unknown_on_error():
     def handler(req):
         return httpx.Response(500, text="err")

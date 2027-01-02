@@ -55,6 +55,8 @@ $ErrorActionPreference = 'Stop'
 
 # -- Paths / constants --------------------------------------------------------
 $Service     = 'GSSGManager'
+$PortalService = 'GSSGPortal'  # The employee page; optional (install-portal-service.ps1).
+$PortalPort  = 8767
 $Root        = Split-Path -Parent $PSScriptRoot
 . (Join-Path $PSScriptRoot 'mng-observability.ps1')
 $FrontendDir = Join-Path $Root 'frontend'
@@ -471,14 +473,48 @@ function Invoke-MngServiceCommand([string] $Verb) {
 }
 
 
+function Get-MngPortalStart {
+    # Nothing: not installed. 4: an operator closed the page by disabling the service.
+    $key = "HKLM:\SYSTEM\CurrentControlSet\Services\$PortalService"
+    if (Test-Path -LiteralPath $key) { return [int](Get-ItemProperty -LiteralPath $key -ErrorAction Stop).Start }
+}
+
+function Wait-MngPortal([int] $TimeoutMilliseconds = 30000) {
+    # It opens its port only after it has checked the database.
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    while ($clock.ElapsedMilliseconds -lt $TimeoutMilliseconds) {
+        $portal = Get-MngServiceIdentity -Service $PortalService -Port $PortalPort
+        if ($portal.State -eq 'running' -and $portal.Owned -eq $true) { return }
+        Start-Sleep -Milliseconds 500
+    }
+    throw "It did not open port $PortalPort."
+}
+
 function Set-MngServiceRunning([bool] $Running) {
+    # The employee page runs the same venv, code and database, so it never outlives the
+    # staff app: its open files would block the switch, and old code could meet a new schema.
+    $portalStart = Get-MngPortalStart
+    if (-not $Running -and $null -ne $portalStart) { Set-MngServiceState $PortalService $false }
+    Set-MngServiceState $Service $Running
+    if ($Running -and $null -ne $portalStart -and $portalStart -ne 4) {
+        # The office must not lose a healthy release because the employee page fails.
+        try {
+            Set-MngServiceState $PortalService $true
+            Wait-MngPortal
+        } catch {
+            Write-Warning "The employee page is not running: $($_.Exception.Message) Read data\logs\portal-stderr.log."
+        }
+    }
+}
+
+function Set-MngServiceState([string] $Name, [bool] $Running) {
     # Windows PowerShell 5.1 does not load this assembly in an ssh session.
     Add-Type -AssemblyName System.ServiceProcess
-    $controller = [System.ServiceProcess.ServiceController]::new($Service)
+    $controller = [System.ServiceProcess.ServiceController]::new($Name)
     try {
         $desired = if ($Running) { 'Running' } else { 'Stopped' }
         if ($controller.Status -ne $desired) {
-            Write-Host "  Waiting for $Service to reach $desired ..."
+            Write-Host "  Waiting for $Name to reach $desired ..."
             if ($Running) {
                 if ($controller.Status -ne 'StartPending') { $controller.Start() }
             } elseif ($controller.Status -ne 'StopPending') {
@@ -487,7 +523,7 @@ function Set-MngServiceRunning([bool] $Running) {
             $controller.WaitForStatus($desired, [timespan]::FromSeconds(30))
         }
     } catch {
-        throw "Windows service $Service did not reach $desired; check service events (mng logs -Source events)."
+        throw "Windows service $Name did not reach $desired; check service events (mng logs -Source events)."
     } finally {
         $controller.Dispose()
     }
@@ -497,8 +533,13 @@ function Set-MngAutoStart([bool] $Enabled) {
     # install-service.ps1 registers an automatic start. While the files or the
     # schema are unverified, a reboot must not start them.
     $type = if ($Enabled) { 'Automatic' } else { 'Manual' }
-    try { Set-Service -Name $Service -StartupType $type }
-    catch { throw "Could not set the start type of $Service to $type." }
+    $names = @($Service)
+    $portalStart = Get-MngPortalStart
+    if ($null -ne $portalStart -and $portalStart -ne 4) { $names += $PortalService }
+    foreach ($name in $names) {
+        try { Set-Service -Name $name -StartupType $type }
+        catch { throw "Could not set the start type of $name to $type." }
+    }
 }
 
 function Wait-Healthy([int] $Port, [datetime] $NotBefore, $Previous, [int] $TimeoutMilliseconds = 30000) {

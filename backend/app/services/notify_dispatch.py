@@ -35,6 +35,7 @@ from app.services import notify_format as nf
 log = logging.getLogger(__name__)
 
 _last_health: bool | None = None
+_last_portal_health: bool | None = None
 _warned_no_store = False
 
 RETRY_WINDOW_MINUTES = 5
@@ -1036,3 +1037,12 @@ def record_health(ok: bool) -> None:
     if _last_health is True and not ok:
         log.warning("openwa: WhatsApp session went DOWN — messages will fall back to SMS")
     _last_health = ok
+
+
+def record_portal_health(ok: bool) -> None:
+    """Record the health of the employee page's own number. Its codes have no other way out,
+    so a number that is already down at the first look is reported too."""
+    global _last_portal_health
+    if not ok and _last_portal_health is not False:
+        log.warning("openwa: the employee page's number is DOWN — sign-in codes are not sent")
+    _last_portal_health = ok

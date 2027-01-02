@@ -338,6 +338,7 @@ See **`deploy/`** for the reverse-proxy (Caddy) config and runbooks, and the
 PowerShell installers under `scripts/`:
 
 - `scripts/install-service.ps1` — register the always-on Windows service
+- `scripts/install-portal-service.ps1` — register the employee page's own service ([The employee page](docs/mng.md#the-employee-page))
 - `scripts/firewall-lan.ps1` — open the LAN port
 - `scripts/install-backup-task.ps1` — schedule the nightly backup ([Backups](docs/mng.md#backups))
 - `scripts/secure_key_acls.ps1` — lock down credential key files

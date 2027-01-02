@@ -1,0 +1,42 @@
+"""Entry point of the employee page's own service (NSSM, scripts/install-portal-service.ps1).
+
+Loopback only: cloudflared is the one way in, and it sends only the page's own
+address here. The port is fixed because deploy/cloudflared/config.yml and
+scripts/mng.ps1 name it too.
+
+    .\\venv\\Scripts\\python.exe backend\\serve_portal.py
+"""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+# Make ``import app...`` resolve when running this file directly.
+ROOT = Path(__file__).resolve().parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+import uvicorn  # noqa: E402
+
+HOST = "127.0.0.1"
+PORT = 8767
+
+
+def build_config() -> uvicorn.Config:
+    return uvicorn.Config(
+        "app.portal_main:create_portal_app",
+        factory=True,
+        host=HOST,
+        port=PORT,
+        log_level="info",
+        access_log=False,
+        lifespan="on",
+        # The sign-in limits count the visitor's address, not cloudflared's. See serve.py.
+        proxy_headers=True,
+        forwarded_allow_ips="127.0.0.1",
+    )
+
+
+if __name__ == "__main__":
+    uvicorn.Server(build_config()).run()

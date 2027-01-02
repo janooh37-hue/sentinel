@@ -46,6 +46,7 @@ function Get-MngConfig([string] $Root, [string] $Service) {
 function Get-MngServiceIdentity([string] $Service, [int] $Port) { throw 'Unmocked service identity' }
 function Get-MngProbe([int] $Port, [int] $TimeoutMilliseconds) { throw 'Unmocked readiness probe' }
 function Show-MngStatus([string] $Root, [string] $Service) {}
+if (-not $onWindows) { function Set-Service([string] $Name, [string] $StartupType) { throw 'Unmocked start type' } }
 function Set-TestReleasePaths([string] $Checkout) {
     $script:Root = $Checkout
     $script:Service = 'GSSGManager-fixture'
@@ -1252,6 +1253,64 @@ Describe 'mng release rehearsal: interrupted runs' {
         Set-RehearsalFile (Join-Path $live 'backend/serve.py') 'local edit'
         (Invoke-Rehearsal update).Output | Should Match 'dirty beyond the interrupted deployment'
         [IO.File]::ReadAllText((Join-Path $live 'backend/serve.py')) | Should Be 'local edit'
+    }
+}
+
+Describe 'mng and the employee page service' {
+    BeforeEach {
+        $script:Service = 'GSSGManager-fixture'
+        $script:PortalService = 'GSSGPortal-fixture'
+        $script:PortalPort = 8767
+        $script:portalStart = 2
+        $script:portalFails = $false
+        $script:steps = [Collections.Generic.List[string]]::new()
+        Mock Get-MngPortalStart { $script:portalStart }
+        Mock Set-MngServiceState {
+            $script:steps.Add("$Name-$Running")
+            if ($script:portalFails -and $Name -eq $script:PortalService) { throw 'The page is broken.' }
+        }
+        Mock Wait-MngPortal {}
+        Mock Set-Service { $script:steps.Add("$Name-$StartupType") }
+    }
+
+    It 'stops the page before the staff app and starts it after' {
+        Set-MngServiceRunning $false
+        Set-MngServiceRunning $true
+        ($script:steps -join ',') | Should BeExactly 'GSSGPortal-fixture-False,GSSGManager-fixture-False,GSSGManager-fixture-True,GSSGPortal-fixture-True'
+    }
+
+    It 'does not switch files while the page may still hold them' {
+        $script:portalFails = $true
+        { Set-MngServiceRunning $false } | Should Throw 'The page is broken.'
+        ($script:steps -join ',') | Should BeExactly 'GSSGPortal-fixture-False'
+    }
+
+    It 'keeps a started staff app when only the page fails' {
+        $script:portalFails = $true
+        $warnings = Set-MngServiceRunning $true 3>&1
+        ($warnings | Out-String) | Should Match 'The employee page is not running: The page is broken.'
+        $script:steps[0] | Should BeExactly 'GSSGManager-fixture-True'
+    }
+
+    It 'leaves a page closed by an operator closed' {
+        $script:portalStart = 4
+        Set-MngServiceRunning $false
+        Set-MngServiceRunning $true
+        Set-MngAutoStart $true
+        ($script:steps -join ',') | Should BeExactly 'GSSGPortal-fixture-False,GSSGManager-fixture-False,GSSGManager-fixture-True,GSSGManager-fixture-Automatic'
+    }
+
+    It 'does not let a reboot start the page on half-switched files' {
+        Set-MngAutoStart $false
+        ($script:steps -join ',') | Should BeExactly 'GSSGManager-fixture-Manual,GSSGPortal-fixture-Manual'
+    }
+
+    It 'works on a server without the page' {
+        $script:portalStart = $null
+        Set-MngServiceRunning $false
+        Set-MngServiceRunning $true
+        Set-MngAutoStart $false
+        ($script:steps -join ',') | Should BeExactly 'GSSGManager-fixture-False,GSSGManager-fixture-True,GSSGManager-fixture-Manual'
     }
 }
 
