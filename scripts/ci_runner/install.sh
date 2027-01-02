@@ -16,8 +16,10 @@ stop_runners() {
 }
 
 if [[ "${1:-}" == --remove ]]; then
-  # First, so that no new job waits for a runner that is about to go.
-  gh variable delete CI_RUNNER --repo "$repo" 2>/dev/null || echo "CI_RUNNER was not set."
+  # First, so that no new job waits for a runner that is about to go. If GitHub does not
+  # answer or refuses, the script stops here and the runners keep working.
+  variables="$(gh variable list --repo "$repo" --json name --jq '.[].name')"
+  if grep -qx CI_RUNNER <<<"$variables"; then gh variable delete CI_RUNNER --repo "$repo"; fi
   systemctl --user disable --now sentinel-ci-image.timer 2>/dev/null || true
   stop_runners
   rm -f "$units/sentinel-ci-runner@.service" "$units"/sentinel-ci-image.{service,timer}
@@ -63,7 +65,7 @@ for _ in $(seq 24); do
   sleep 5
 done
 if ((online < count)); then
-  echo "Only $online of $count runners are online, so CI was not switched. See:" >&2
+  echo "Only $online of $count runners are online, so CI_RUNNER was not changed. See:" >&2
   echo "  journalctl --user -u 'sentinel-ci-runner@*' -n 50" >&2
   exit 1
 fi
