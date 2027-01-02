@@ -18,6 +18,7 @@ from app.db.models import Base, BookCategory, User, UserPermission
 from app.db.session import attach_sqlite_pragmas, get_db
 from app.main import create_app
 from app.services import approved_import_service, perm_service
+from tests.test_approved_pdf import count_lies_pdf
 
 
 @pytest.fixture()
@@ -102,6 +103,15 @@ def test_inspect_serializes_extracted_metadata(api_db: Session) -> None:
     assert body["inmate_names"] == [{"name": "محمد سالم ياسر", "confidence": 0.9}]
     assert body["proposed_subject"] == "Inmate Conduct Violations — محمد سالم ياسر"
     assert body["warnings"] == []
+
+
+def test_inspect_rejects_pdf_with_inconsistent_page_count(api_db: Session) -> None:
+    user = _user(api_db, email="count@example.ae")
+
+    response = _inspect(_client(api_db, user), count_lies_pdf())
+
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "APPROVED_IMPORT_BAD_FILE"
 
 
 def test_inspect_offloads_sync_staging_from_event_loop(
