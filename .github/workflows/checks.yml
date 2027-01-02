@@ -20,6 +20,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       windows: ${{ steps.plan.outputs.windows }}
+      frontend: ${{ steps.plan.outputs.frontend }}
       browser: ${{ steps.plan.outputs.frontend == 'true' || steps.plan.outputs.backend == 'full' }}
     steps:
       - uses: actions/checkout@v4
@@ -221,13 +222,54 @@ jobs:
         if: steps.plan.outputs.frontend == 'true'
         run: pnpm test --shard=${{ matrix.shard }}/${{ strategy.job-total }} --maxWorkers=4
 
+  # Pages in Chromium against a mocked API. Only specs that pass belong here: the others in
+  # frontend/e2e have stale mocks or need a seeded preview server.
+  e2e-pages:
+    needs: scope
+    if: needs.scope.outputs.frontend == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: frontend/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-pages-${{ runner.os }}-${{ hashFiles('frontend/pnpm-lock.yaml') }}
+      - run: pnpm exec playwright install --with-deps --only-shell chromium
+      - name: Page tests
+        run: >-
+          pnpm exec playwright test --fully-parallel --workers=4
+          attendance-print employee-pdf-filing permits-print record-page-v2 refresh signature-placement
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: e2e-pages-traces
+          path: frontend/test-results
+          retention-days: 7
+
+  # The required context for both suites. The page tests may be skipped only when the
+  # scope job ran and found no frontend change.
   frontend-tests:
     if: always()
-    needs: frontend-tests-shard
+    needs: [scope, frontend-tests-shard, e2e-pages]
     runs-on: ubuntu-latest
     steps:
       - name: Require every shard
         run: test "${{ needs.frontend-tests-shard.result }}" = success
+      - name: Require the page tests
+        run: test "${{ needs.scope.outputs.frontend }}:${{ needs.e2e-pages.result }}" = true:success || test "${{ needs.scope.outputs.frontend }}:${{ needs.e2e-pages.result }}" = false:skipped
 
   # The journey that runs against a real backend: a production build in Chromium and WebKit,
   # in front of FastAPI on an empty database with synthetic people. Not a required PR context,
