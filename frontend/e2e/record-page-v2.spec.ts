@@ -227,7 +227,7 @@ const CAPABILITIES = [
   'books.view', 'books.edit', 'books.create', 'books.submit', 'books.delete', 'books.approve',
   'books.delete_voided',
   'books.override_state', 'books.templates', 'documents.generate', 'documents.scan', 'email.manage',
-  'employees.view', 'ledger.view', 'settings.view', 'users.manage',
+  'employees.view', 'ledger.view', 'ledger.send', 'settings.view', 'users.manage',
   ...Object.values(SERVICES).flatMap((s) => [`books.service.${s.id}`, `books.servicerecords.${s.id}`]),
 ]
 
@@ -537,6 +537,7 @@ class RecordBackend {
         id: ME.id, email: 'me@example.invalid', employee_id: 'G1001', name_en: ME.en, name_ar: ME.ar,
         position: 'Records Officer', department: 'Records', photo_url: null, role: persona.role, status: 'active',
         is_admin: persona.isAdmin, is_manager: persona.isManager, has_signature: true, idle_lock_seconds: 1800, lock_layout: 'band',
+        scoped_role: persona.role === 'inmate_reporter' ? persona.role : null,
       }))
     }
     if (method === 'GET' && path === '/auth/me/capabilities') {
@@ -597,6 +598,7 @@ class RecordBackend {
         email_sync: { last_synced_at: null, enabled: false, interval_minutes: 15, incoming_today: 0 },
       }))
     }
+    if (method === 'GET' && path === '/feedback/mine') return void (await this.json(route, []))
     if (method === 'GET' && path === '/inmate-violations/statistics/awaiting-close') {
       return void (await this.json(route, { months: [] }))
     }
@@ -858,6 +860,11 @@ async function openFromList(page: Page, lang: Lang, id: number): Promise<void> {
 
 const backButton = (page: Page, lang: Lang): Locator =>
   page.getByRole('button', { name: new RegExp(`^${escapeRe(tr(lang, 'books.record.back').replace(BIDI_MARKS, ''))}`) }).first()
+
+/** The notice's Undo. Sileo renders an action as an anchor, so its role is link. */
+function undoAction(page: Page, lang: Lang): Locator {
+  return page.getByRole('link', { name: rx(lang, 'common.undo', {}, true) }).first()
+}
 
 async function elapse(page: Page, ms: number): Promise<void> {
   if (REAL_CLOCK) await page.waitForTimeout(ms)
@@ -1243,7 +1250,7 @@ test.describe('6: delete with Undo and the 6 s commit', () => {
       // a menu → confirm dialog → navigate flow must not leave Radix's body pointer-events lock behind
       await expect(page.locator('body')).not.toHaveCSS('pointer-events', 'none')
 
-      await page.getByRole('button', { name: rx(lang, 'common.undo', {}, true) }).first().click()
+      await undoAction(page, lang).click()
       await settleUi(page)
       await expect(page.getByText(rx(lang, 'books.record.restored')).first()).toBeVisible()
       await expect(page.locator('[data-sileo-toast]').filter({ hasText: specOf(48).ref }).first()).toBeVisible()
@@ -1292,7 +1299,7 @@ test.describe('6: delete with Undo and the 6 s commit', () => {
     await settleUi(page)
     await expect(rowOf(page, 48)).toHaveCount(0)
     await expect(page.locator('body')).not.toHaveCSS('pointer-events', 'none')
-    await page.getByRole('button', { name: rx('en', 'common.undo', {}, true) }).first().click()
+    await undoAction(page, 'en').click()
     await expect(rowOf(page, 48)).toBeVisible()
     expect(backend.deleteRequests).toEqual([])
   })
@@ -1715,7 +1722,7 @@ test.describe('13b: bulk delete', () => {
     await expect(rowOf(page, signed.id), 'the signed row is kept').toBeVisible()
     await expect(page.getByText(rx(lang, 'books.record.deleted')).first()).toBeVisible()
     await expect(page.locator('[data-sileo-toast]').filter({ hasText: draft.ref }).first()).toBeVisible()
-    await page.getByRole('button', { name: rx(lang, 'common.undo', {}, true) }).first().click()
+    await undoAction(page, lang).click()
     await expect(page.getByText(rx(lang, 'books.record.restored')).first()).toBeVisible()
     await expect(page.locator('[data-sileo-toast]').filter({ hasText: draft.ref }).first()).toBeVisible()
     await expect(rowOf(page, draft.id)).toBeVisible()
@@ -1749,9 +1756,47 @@ test.describe('13b: bulk delete', () => {
     await expect(rowOf(page, signed.id), 'the signed row is kept').toBeVisible()
     await expect(page.getByText(rx(lang, 'books.record.deleted')).first()).toBeVisible()
     await expect(page.locator('[data-sileo-toast]').filter({ hasText: draft.ref }).first()).toBeVisible()
-    await page.getByRole('button', { name: rx(lang, 'common.undo', {}, true) }).first().click()
+    await undoAction(page, lang).click()
     await expect(page.getByText(rx(lang, 'books.record.restored')).first()).toBeVisible()
     await expect(page.locator('[data-sileo-toast]').filter({ hasText: draft.ref }).first()).toBeVisible()
+    await expect(rowOf(page, draft.id)).toBeVisible()
+    await elapse(page, COMMIT_MS + 500)
+    await flushRequests(page)
+    expect(backend.deleteRequests, 'Undo means no DELETE was ever sent').toEqual([])
+  })
+})
+
+test.describe('13b: Undo by touch', () => {
+  test.use({ hasTouch: true, isMobile: true })
+
+  test('390 ar: a tap on the covered delete notice opens it, and Undo sends no DELETE', async ({ page, backend }) => {
+    const lang: Lang = 'ar'
+    const draft = specOf(48)
+    await boot(page, backend, { lang, cell: PHONE, path: '/books', clock: true })
+    await waitForList(page, draft.id)
+    await page.getByRole('button', { name: rx(lang, 'books.list.select', {}, true) }).tap()
+    await page.getByRole('checkbox', { name: rx(lang, 'books.list.selectRef', { ref: draft.ref }) }).check()
+    await page.getByRole('button', { name: rx(lang, plural(lang, 'books.list.deleteMany', 1), { count: 1 }) }).tap()
+    const confirm = page.getByRole('alertdialog').or(page.getByRole('dialog')).last()
+    const confirmDelete = confirm.getByRole('button', { name: rx(lang, 'books.bulk.delete', {}, true) })
+    await expect(confirmDelete).toBeVisible()
+    await pauseClock(page)
+    await confirmDelete.tap()
+    await settleUi(page)
+    const notice = page.locator('[data-sileo-toast]').filter({ hasText: draft.ref }).first()
+    await expect(notice).toHaveAttribute('data-expanded', 'true')
+
+    // Any later notice takes the open slot and hides Undo.
+    await page.evaluate(async (path) => {
+      const mod = (await import(path)) as { toast: (message: string) => void }
+      mod.toast('Another notice')
+    }, '/src/lib/toast.ts')
+    await settleUi(page)
+    await expect(notice).toHaveAttribute('data-expanded', 'false')
+    await notice.locator('[data-sileo-title]').first().tap()
+    await settleUi(page)
+    await undoAction(page, lang).tap()
+    await settleUi(page)
     await expect(rowOf(page, draft.id)).toBeVisible()
     await elapse(page, COMMIT_MS + 500)
     await flushRequests(page)
