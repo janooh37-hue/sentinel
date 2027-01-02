@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Fragment, lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Archive, ArrowLeft, CalendarRange, CheckCheck, ChevronLeft, ChevronRight, ClipboardCheck, Eye, FilePenLine, FolderOpen, Inbox, MailOpen, Maximize2, MessagesSquare, Minimize2, Paperclip, Search, Send, Users, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -26,6 +26,7 @@ import { SelectMode, SelectRow, SelectionBar } from '../DeskSelection'
 import { useDeskSelection } from '../useDeskSelection'
 import { FolderActions } from '../folders/FolderActions'
 import { PostFolders } from '../folders/PostFolders'
+import { RailFolders } from '../folders/RailFolders'
 import { RecordFolderHeader } from '../folders/RecordFolderHeader'
 import { RecordFolders } from '../folders/RecordFolders'
 import { POST_DRAG_TYPE } from '../folders/folderApi'
@@ -342,6 +343,26 @@ export function PostDesk({ direct, settings }: {
   const title = recordFolder ? openFolder?.name ?? t('ledger.booksDesk.folders.folder') : t(desk + (direct ? 'direct' : folder ? 'filed' : box))
   const directParams = new URLSearchParams({ tab: 'books', workspace: 'direct' })
   if (requested !== null) directParams.set('department', requested)
+  // The boxes show one department at a time. Its switch stays in sight while that can leave out
+  // another shared inbox, or what the person wrote for another of their departments.
+  const switchInSight = shared.length > 1 || (shared.length === 1 && mine.some(key => !shared.includes(key)))
+  const departments = <div className="mx-1 mt-1.5 grid min-w-0 shrink-0 gap-1.5 border-t border-rail-line! pt-2">
+    <span className="px-1 text-xs font-medium text-rail-text">{t(desk + 'department')}</span>
+    <Select value={department ? `dept:${department}` : 'all'}
+      onValueChange={value => choose('inbox', null, value === 'all' ? null : value.slice(5))}>
+      <SelectTrigger aria-label={t(desk + 'department')}
+        className="h-11 min-w-0 border-rail-line! bg-rail-2 xl:pointer-fine:h-9 px-2.5 text-start text-white hover:border-rail-faint! focus-visible:border-rail-text! focus-visible:ring-rail-text/30 data-[state=open]:border-rail-faint! data-[state=open]:ring-rail-text/20 [&>svg]:text-rail-text">
+        <span className="min-w-0 truncate"><SelectValue /></span>
+      </SelectTrigger>
+      <SelectContent align="start" collisionPadding={12}
+        className="w-[var(--radix-select-trigger-width)] border-rail-line! bg-rail-2 text-rail-text">
+        <SelectItem className={departmentOption} value="all">{t(desk + 'allDepartments')}</SelectItem>
+        {shared.map(key => <SelectItem key={key} className={departmentOption} value={`dept:${key}`}>
+          <bdi>{departmentLabel(directory.data, key, i18n.language)}</bdi>
+        </SelectItem>)}
+      </SelectContent>
+    </Select>
+  </div>
   const rail = <nav aria-label={t(desk + 'inbox')}
     className="flex min-h-0 min-w-0 flex-1 flex-col gap-0.5 overflow-y-auto overscroll-contain bg-rail px-2 pb-2 text-rail-text [scrollbar-color:var(--rail-faint)_transparent] [scrollbar-width:thin] [&_:focus-visible]:outline-rail-text! [&_:focus-visible]:-outline-offset-2!">
     {places.filter(key => key !== 'team' || !personal).map(key => {
@@ -352,30 +373,21 @@ export function PostDesk({ direct, settings }: {
         <Icon className="size-4 shrink-0" aria-hidden />{t(desk + key)}
         {directUnread > 0 && <span className="ms-auto text-xs font-semibold tabular-nums">{directUnread}</span>}
       </Link>
-      return <button type="button" key={key} onClick={() => choose(key)} aria-current={!railOnly && !folder && box === key ? 'page' : undefined} className={rowClass}>
-        <Icon aria-hidden className={cn('size-4 shrink-0', key === 'sent' && 'rtl:-scale-x-100')} />{t(desk + key)}
-        {key === 'inbox' && !!query.data?.unread && <span className="ms-auto text-xs font-semibold tabular-nums">{query.data.unread}</span>}
-      </button>
+      return <Fragment key={key}>
+        {key === 'done' && <div role="separator" className="mx-1 my-2 shrink-0 border-t border-rail-line!" />}
+        <button type="button" onClick={() => choose(key)} aria-current={!railOnly && !folder && box === key ? 'page' : undefined} className={rowClass}>
+          <Icon aria-hidden className={cn('size-4 shrink-0', key === 'sent' && 'rtl:-scale-x-100')} />{t(desk + key)}
+          {key === 'inbox' && !!query.data?.unread && <span className="ms-auto text-xs font-semibold tabular-nums">{query.data.unread}</span>}
+        </button>
+      </Fragment>
     })}
-    {shared.length > 0 && <div className="mx-1 mt-1.5 grid min-w-0 shrink-0 gap-1.5 border-t border-rail-line! pt-2">
-      <span className="px-1 text-xs font-medium text-rail-text">{t(desk + 'department')}</span>
-      <Select value={department ? `dept:${department}` : 'all'}
-        onValueChange={value => choose('inbox', null, value === 'all' ? null : value.slice(5))}>
-        <SelectTrigger aria-label={t(desk + 'department')}
-          className="h-11 min-w-0 border-rail-line! bg-rail-2 xl:pointer-fine:h-9 px-2.5 text-start text-white hover:border-rail-faint! focus-visible:border-rail-text! focus-visible:ring-rail-text/30 data-[state=open]:border-rail-faint! data-[state=open]:ring-rail-text/20 [&>svg]:text-rail-text">
-          <span className="min-w-0 truncate"><SelectValue /></span>
-        </SelectTrigger>
-        <SelectContent align="start" collisionPadding={12}
-          className="w-[var(--radix-select-trigger-width)] border-rail-line! bg-rail-2 text-rail-text">
-          <SelectItem className={departmentOption} value="all">{t(desk + 'allDepartments')}</SelectItem>
-          {shared.map(key => <SelectItem key={key} className={departmentOption} value={`dept:${key}`}>
-            <bdi>{departmentLabel(directory.data, key, i18n.language)}</bdi>
-          </SelectItem>)}
-        </SelectContent>
-      </Select>
-    </div>}
-    {directory.data && !personal && <PostFolders selected={folder} onSelect={id => choose('inbox', id)} department={department} />}
-    <RecordFolders selected={recordFolder} onSelect={chooseRecords} />
+    {switchInSight && departments}
+    <RailFolders key={user?.id} shared={!!directory.data && !personal}
+      active={folder ? `post:${folder}` : recordFolder ? `record:${recordFolder}` : shared.length > 0 && !switchInSight && !department ? 'all' : null}>
+      {shared.length > 0 && !switchInSight && departments}
+      {directory.data && !personal && <PostFolders selected={folder} onSelect={id => choose('inbox', id)} department={department} />}
+      <RecordFolders selected={recordFolder} onSelect={chooseRecords} />
+    </RailFolders>
   </nav>
   const navigation = <Sheet open={drawer} onOpenChange={setDrawer}>
     <SheetTrigger asChild>

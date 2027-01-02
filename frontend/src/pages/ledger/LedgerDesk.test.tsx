@@ -101,7 +101,7 @@ beforeEach(() => {
     return Response.json([])
   })
 })
-afterEach(() => { cleanup(); vi.restoreAllMocks() })
+afterEach(() => { cleanup(); vi.restoreAllMocks(); localStorage.clear() })
 
 describe('Books Ledger desk', () => {
   it.each([
@@ -287,9 +287,47 @@ describe('Books Ledger desk', () => {
     expect(screen.getByLabelText('URL').textContent).toBe('?tab=books&folder=3')
   })
 
+  it('keeps folders closed until opened, then remembers it for this person', async () => {
+    vi.mocked(api.listBookFolders).mockResolvedValue([FOLDER])
+    mount()
+    const toggle = await screen.findByRole('button', { name: 'Folders and more' })
+    await waitFor(() => expect(api.listBookFolders).toHaveBeenCalled())
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByRole('button', { name: /^Personnel/ })).not.toBeInTheDocument()
+    await userEvent.click(toggle)
+    expect(await screen.findByRole('button', { name: /^Personnel/ })).toBeVisible()
+    cleanup()
+    mount()
+    expect(await screen.findByRole('button', { name: /^Personnel/ })).toBeVisible()
+  })
+
+  it('shows a filing rule notice while folders are closed', async () => {
+    const answer = vi.mocked(globalThis.fetch).getMockImplementation()!
+    vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => String(input).includes('/folders/record/rules')
+      ? Response.json([{ id: 1, name: 'Permits', folder_id: 3, enabled: false, conditions: [], notice_unread: true, invalidated_at: '2026-10-12T09:00:00Z' }]) : answer(input, init))
+    mount()
+    expect(await screen.findByRole('button', { name: /^Folders and more ?1 unread filing rule notice$/ })).toHaveAttribute('aria-expanded', 'false')
+  })
+
+  it.each([
+    [['Finance'], ['Finance'], false],
+    [['Finance'], ['Finance', 'Operations'], true],
+    [['Finance', 'HR'], ['Finance'], true],
+  ])('keeps the department switch in sight when one department can hide another (writes for %j, shares %j)', async (mine, inbox, visible) => {
+    const answer = vi.mocked(globalThis.fetch).getMockImplementation()!
+    vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => String(input).includes('/org/directory')
+      ? Response.json({ ...DIRECTORY, mine, inbox }) : answer(input, init))
+    mount()
+    await screen.findAllByRole('button', { name: 'New message' })
+    expect(screen.queryAllByRole('combobox', { name: 'Department' })).toHaveLength(visible ? 1 : 0)
+    if (!visible) await userEvent.click(screen.getByRole('button', { name: 'Folders and more' }))
+    expect(screen.getByRole('combobox', { name: 'Department' })).toBeVisible()
+  })
+
   it('selects a Record folder in place of the box', async () => {
     vi.mocked(api.listBookFolders).mockResolvedValue([FOLDER])
     mount('/ledger?tab=books&box=done')
+    await userEvent.click(await screen.findByRole('button', { name: 'Folders and more' }))
     await userEvent.click(await screen.findByRole('button', { name: /^Personnel/ }))
     await waitFor(() => expect(api.listBooks).toHaveBeenLastCalledWith(expect.objectContaining({ folder_id: 3 })))
     expect(screen.getByLabelText('URL').textContent).toBe('?tab=books&folder=3')
@@ -383,6 +421,7 @@ describe('Books Ledger desk', () => {
   it('creates a personal folder inline with Enter', async () => {
     vi.spyOn(api, 'createBookFolder').mockResolvedValue({ ...FOLDER, id: 4, name: 'Planning', count: 0 })
     mount()
+    await userEvent.click(screen.getByRole('button', { name: 'Folders and more' }))
     await userEvent.click(screen.getByRole('button', { name: 'New personal folder' }))
     const input = screen.getByRole('textbox', { name: 'Folder name' })
     await userEvent.type(input, 'Planning{Enter}')
