@@ -540,6 +540,50 @@ describe('AppToaster + toast adapter', () => {
     expect(toastEls()).not.toContain(undoToast)
   })
 
+  it('opens the action again when the browser sends no new hover with the tap', () => {
+    act(() => {
+      toast('Record deleted', { duration: 6000, action: { label: 'Undo', onClick: () => {} } })
+      toast('1 record skipped')
+    })
+    const undoToast = toastEls()[0]
+    fireEvent.pointerDown(undoToast)
+    fireEvent.mouseOver(undoToast)
+    fireEvent.click(undoToast)
+    expect(undoToast.dataset.expanded).toBe('true')
+    // A scroll closes it but sends no mouse events, so the next tap is only a press and a click.
+    fireEvent.pointerDown(document.body)
+    expect(undoToast.dataset.expanded).toBe('false')
+    fireEvent.pointerDown(undoToast)
+    fireEvent.click(undoToast)
+    expect(undoToast.dataset.expanded).toBe('true')
+  })
+
+  it('a mouse click on a closed toast that holds an action still dismisses it', () => {
+    act(() => {
+      toast('Record deleted', { duration: 6000, action: { label: 'Undo', onClick: () => {} } })
+      toast('1 record skipped')
+    })
+    const undoToast = toastEls()[0]
+    expect(undoToast.dataset.expanded).toBe('false')
+    fireEvent.pointerDown(undoToast, { pointerType: 'mouse' })
+    fireEvent.click(undoToast)
+    expect(toastEls()).not.toContain(undoToast)
+  })
+
+  it('a key press on a toast opened by a tap dismisses it', () => {
+    act(() => {
+      toast('Record deleted', { duration: 6000, action: { label: 'Undo', onClick: () => {} } })
+      toast('1 record skipped')
+    })
+    const undoToast = toastEls()[0]
+    fireEvent.pointerDown(undoToast)
+    fireEvent.mouseOver(undoToast)
+    fireEvent.click(undoToast)
+    // Enter on the focused toast: a click with no press before it.
+    fireEvent.click(undoToast)
+    expect(toastEls()).not.toContain(undoToast)
+  })
+
   it('Escape on a focused toast dismisses it', async () => {
     act(() => {
       toast.success('Done')

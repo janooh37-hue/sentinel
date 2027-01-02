@@ -226,14 +226,22 @@ export function AppToaster(): React.JSX.Element {
       style={hostStyle}
       onPointerDown={(event) => {
         const toastEl = closestToast(event.target)
-        opening.current =
-          toastEl?.dataset.expanded === 'false' && toastEl.querySelector('[data-sileo-button]') ? toastEl : null
+        // A mouse opens by hovering, so its click keeps dismissing.
+        const opens =
+          event.pointerType !== 'mouse' &&
+          toastEl?.dataset.expanded === 'false' &&
+          toastEl.querySelector('[data-sileo-button]') !== null
+        opening.current = opens ? toastEl : null
       }}
       onClick={(event) => {
         const toastEl = closestToast(event.target)
+        const pressed = opening.current
+        opening.current = null
         if (!toastEl || toastEl.dataset.state === 'loading') return
-        if (toastEl === opening.current) {
+        if (toastEl === pressed) {
           openedByTap.current = toastEl
+          // After a scroll the browser still counts the finger as over the toast and sends no new hover.
+          replayHover(toastEl, 'mouseover')
           return
         }
         if ((event.target as Element).closest('[data-sileo-button]')) return
