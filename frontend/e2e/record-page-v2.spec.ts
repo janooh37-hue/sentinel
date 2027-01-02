@@ -949,9 +949,18 @@ for (const [cell, lang] of [[DESKTOP, 'en'], [PHONE, 'ar']] as const) {
     await openRecord(page, lang, 42)
     await expect(add).toHaveCount(0)
     const word = controls.getByRole('button', { name: tr(lang, 'books.word.edit'), exact: true })
-    await expect(word).toBeVisible()
-    await expect(word).toBeEnabled({ enabled: !isPhone(cell) })
-    await expect(word).toHaveAccessibleDescription(rx(lang, isPhone(cell) ? 'books.word.needsPc' : 'books.word.newVersionHint'))
+    if (isPhone(cell)) {
+      // Word needs a PC: on a phone it waits under More, with the reason.
+      await expect(word).toHaveCount(0)
+      await dockOf(page).locator('[data-dock-more]').first().click()
+      const item = sheetItem(page.getByRole('dialog').first(), rx(lang, 'books.word.editNewVersion'))
+      await expect(item).toBeVisible()
+      await expect(item).toHaveAttribute('aria-disabled', 'true')
+      await expect(item).toHaveAccessibleDescription(rx(lang, 'books.word.needsPc'))
+    } else {
+      await expect(word).toBeEnabled()
+      await expect(word).toHaveAccessibleDescription(rx(lang, 'books.word.newVersionHint'))
+    }
     await shot(page, testInfo, 'record-review', cell, lang)
   })
 }
@@ -1524,7 +1533,8 @@ test.describe('10: approvals log', () => {
 
     // dashboard widget → log
     await page.goto('/')
-    const link = page.getByTestId('approvals-full-log-link').first()
+    const title = tr('en', 'dashboard.widgets.waiting_approvals.title')
+    const link = page.getByRole('link', { name: tr('en', 'dashboard.widgets.viewAll', { title }), exact: true })
     await expect(link).toBeVisible({ timeout: 20_000 })
     expect(await link.getAttribute('href')).toContain('sort=newest')
     await link.click()
