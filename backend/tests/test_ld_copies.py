@@ -198,7 +198,8 @@ def test_routed_versions_are_not_official_until_explicit_records_handoff(desk, a
     assert call("GET", download + "/1").content == original
     publish = f"{copies}/{copy_id}/publish"
     unpublished = {"revision": 2, "post_revision": forked["post_revision"]}
-    call("POST", publish, 403, json=unpublished)
+    # The supervisor may write only papers they created, and this is the officer's.
+    call("POST", publish, 404, json=unpublished)
     acting(0)
     call("POST", publish, 404, json=unpublished)
     acting(1)
@@ -234,6 +235,9 @@ def test_routed_versions_are_not_official_until_explicit_records_handoff(desk, a
     call("POST", f"{_URL}/{post_id}/open")
     current = call("GET", copies).json()
     call("POST", actions, json={"revision": current["post_revision"], "action": "approve"})
+    approved = call("GET", copies).json()
+    assert not approved["copies"][0]["can_publish"]
+    call("POST", publish, 404, json={"revision": 3, "post_revision": approved["post_revision"]})
     api_db.expire_all()
     assert [version.status for version in book.versions] == ["approved"]
     assert signed.read_bytes() == signed_bytes

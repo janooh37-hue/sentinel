@@ -494,6 +494,8 @@ def create_word_session(
         info = _create_fleet_word_report(db, user, payload)
     else:
         _require_word_capability(db, user, "books.create")
+        # Before a number is reserved: the author must be able to open what this creates.
+        book_service.require_author_access(db, user)
         require_paper_access(user, db)
         service_id = "Report" if payload.signer_employee_id is not None else "General Book"
         _require_record_type_access(
@@ -643,6 +645,7 @@ def derive_book(
     level = payload.confidentiality or original.confidentiality
     book_service.require_confidentiality_clearance(db, user, level)
     _require_word_capability(db, user, "books.create")
+    book_service.require_author_access(db, user)
     require_paper_access(user, db)
     _require_record_type_access(
         db,

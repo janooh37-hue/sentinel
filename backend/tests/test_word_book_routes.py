@@ -199,6 +199,45 @@ def test_post_word_session_requires_books_create(api_db, monkeypatch, tmp_path):
     assert resp.json()["error"]["details"]["capability"] == "books.create"
 
 
+def test_whoever_may_create_writes_only_the_papers_they_created(api_db, monkeypatch, tmp_path):
+    _seed_gs(api_db)
+    user = _make_user(api_db, role="operator")
+    perm_service.set_user_override(api_db, user.id, "books.create", "grant")
+    client = _client(api_db, user, monkeypatch, tmp_path)
+    url = "/api/v1/books/word-sessions"
+    body = {"classification_code": "5/1", "subject": "Mine"}
+    created = client.post(url, json=body)
+    assert created.status_code == 201, created.text
+    own = created.json()["book_id"]
+    assert client.get(f"/api/v1/books/{own}/word-sessions").status_code == 200
+    assert not perm_service.has_capability(api_db, user, "books.edit")
+
+    foreign = Book(
+        category_id="GS",
+        ref_number="1/5/1/GSSG/900",
+        classification_code="5/1",
+        created_by_user_id=_make_user(api_db, role="manager").id,
+    )
+    api_db.add(foreign)
+    api_db.commit()
+    refused = client.post(f"/api/v1/books/{foreign.id}/word-sessions")
+    assert refused.status_code == 403, refused.text
+
+
+def test_denied_author_is_refused_before_a_number_is_reserved(api_db, monkeypatch, tmp_path):
+    _seed_gs(api_db)
+    user = _make_user(api_db, role="operator")
+    perm_service.set_user_override(api_db, user.id, "books.create", "grant")
+    perm_service.set_user_override(api_db, user.id, "books.author", "deny")
+    client = _client(api_db, user, monkeypatch, tmp_path)
+    refused = client.post(
+        "/api/v1/books/word-sessions", json={"classification_code": "5/1", "subject": "No"}
+    )
+    assert refused.status_code == 403, refused.text
+    assert refused.json()["error"]["details"]["capability"] == "books.edit"
+    assert api_db.query(Book).count() == 0
+
+
 # ---------------------------------------------------------------------------
 # BookRead additions: is_draft + classification_code + edit_session
 # ---------------------------------------------------------------------------
