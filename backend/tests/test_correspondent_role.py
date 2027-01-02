@@ -277,7 +277,7 @@ def test_report_carries_the_authors_own_name_and_signature(env: FleetEnv, guard:
     assert (hidden.status_code, _code(hidden)) == (403, "FORBIDDEN")
     perm_service.set_user_override(env.db, guard.id, "books.author", "deny")
     renamed = client.post(url, json={"subject": "s", "signer_employee_id": "G7101"})
-    assert (renamed.status_code, _code(renamed)) == (403, "REPORT_IDENTITY_MISMATCH")
+    assert (renamed.status_code, _code(renamed)) == (403, "FORBIDDEN")
     perm_service.set_user_override(env.db, guard.id, "books.author", None)
 
     # Reopened and corrected, it is approved again on finish, as for other staff.

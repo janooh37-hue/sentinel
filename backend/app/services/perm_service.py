@@ -180,11 +180,17 @@ def _invalidate_caps_cache(db: Session, user_id: int) -> None:
 
 
 def get_user_overrides(db: Session, user_id: int) -> dict[str, str]:
-    """Return ``{capability: effect}`` for the user's stored overrides."""
+    """Return ``{capability: effect}`` for the user's overrides. A denial that an expired
+    temporary grant replaced counts already, before the sweep restores it."""
     rows = (
         db.execute(select(UserPermission).where(UserPermission.user_id == user_id)).scalars().all()
     )
-    return {r.capability: r.effect for r in rows}
+    return {
+        r.capability: "deny"
+        if _stands_denied(r.effect, r.expires_at, r.restores_deny)
+        else r.effect
+        for r in rows
+    }
 
 
 def temporary_grants(db: Session, user_id: int) -> set[str]:
@@ -264,9 +270,10 @@ def _reject_scoped_role_widening(target: User | None, capability: str, effect: s
         )
 
 
-#: Capabilities a person can also have from their position. Without a denial they keep
-#: that access, so the end of a temporary grant must bring a replaced denial back.
-_POSITION_CAPS: Final = frozenset({"books.ledger_team"})
+#: Capabilities a person can also have another way: from their position, or for
+#: ``books.author`` from ``books.create``. Without a denial they keep that access, so the
+#: end of a temporary grant must bring a replaced denial back.
+_IMPLIED_CAPS: Final = frozenset({"books.author", "books.ledger_team"})
 
 
 def _write_override(
@@ -288,12 +295,20 @@ def _write_override(
     else:
         # Extending a temporary grant keeps the denial that it replaced.
         denied = existing.effect == "deny" or (
-            capability in _POSITION_CAPS and existing.restores_deny
+            capability in _IMPLIED_CAPS and existing.restores_deny
         )
     existing.effect = effect
     existing.expires_at = expires_at
-    if capability in _POSITION_CAPS:
+    if capability in _IMPLIED_CAPS:
         existing.restores_deny = denied and effect == "grant" and expires_at is not None
+
+
+def _stands_denied(effect: str, expires_at: datetime | None, restores_deny: bool) -> bool:
+    return effect == "deny" or (
+        restores_deny
+        and expires_at is not None
+        and expires_at <= datetime.now(UTC).replace(tzinfo=None)
+    )
 
 
 def is_denied(db: Session, user: User, capability: str) -> bool:
@@ -305,12 +320,7 @@ def is_denied(db: Session, user: User, capability: str) -> bool:
             UserPermission.effect, UserPermission.expires_at, UserPermission.restores_deny
         ).where(UserPermission.user_id == user.id, UserPermission.capability == capability)
     ).one_or_none()
-    if row is None or row.effect == "deny":
-        return row is not None
-    expired = row.expires_at is not None and row.expires_at <= datetime.now(UTC).replace(
-        tzinfo=None
-    )
-    return expired and row.restores_deny
+    return row is not None and _stands_denied(row.effect, row.expires_at, row.restores_deny)
 
 
 def commit_overrides(db: Session, user_id: int) -> None:

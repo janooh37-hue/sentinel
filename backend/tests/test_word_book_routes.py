@@ -6,6 +6,7 @@ RED → implement → GREEN.
 from __future__ import annotations
 
 import secrets
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
@@ -14,6 +15,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.api.deps import get_current_user
+from app.api.errors import AppError
 from app.db import session as session_mod
 from app.db.models import Base, Book, BookCategory, BookVersion, Document, User, UserPermission
 from app.db.session import attach_sqlite_pragmas, get_db
@@ -197,6 +199,98 @@ def test_post_word_session_requires_books_create(api_db, monkeypatch, tmp_path):
     )
     assert resp.status_code == 403, resp.text
     assert resp.json()["error"]["details"]["capability"] == "books.create"
+
+
+def test_whoever_may_create_writes_only_the_papers_they_created(api_db, monkeypatch, tmp_path):
+    _seed_gs(api_db)
+    user = _make_user(api_db, role="operator")
+    perm_service.set_user_override(api_db, user.id, "books.create", "grant")
+    client = _client(api_db, user, monkeypatch, tmp_path)
+    url = "/api/v1/books/word-sessions"
+    body = {"classification_code": "5/1", "subject": "Mine"}
+    created = client.post(url, json=body)
+    assert created.status_code == 201, created.text
+    own = created.json()["book_id"]
+    assert client.get(f"/api/v1/books/{own}/word-sessions").status_code == 200
+    assert not perm_service.has_capability(api_db, user, "books.edit")
+
+    foreign = Book(
+        category_id="GS",
+        ref_number="1/5/1/GSSG/900",
+        classification_code="5/1",
+        created_by_user_id=_make_user(api_db, role="manager").id,
+    )
+    api_db.add(foreign)
+    api_db.commit()
+    refused = client.post(f"/api/v1/books/{foreign.id}/word-sessions")
+    assert refused.status_code == 403, refused.text
+
+
+def test_creating_papers_brings_the_own_paper_rules(api_db, monkeypatch, tmp_path):
+    from app.services import book_service
+
+    _seed_gs(api_db)
+    user = _make_user(api_db, role="operator")
+    assert not book_service.may_author(api_db, user)
+    assert not book_service.signs_only_own_reports(api_db, user)
+    perm_service.set_user_override(api_db, user.id, "books.create", "grant")
+    assert book_service.may_author(api_db, user)
+    # The permissions page must show only what an administrator switched on.
+    assert not perm_service.has_capability(api_db, user, "books.author")
+    client = _client(api_db, user, monkeypatch, tmp_path)
+    assert "books.author" in client.get("/api/v1/auth/me/capabilities").json()
+    # Attaching later would alter a signed paper of their own without a new approval.
+    with pytest.raises(AppError):
+        book_service.require_included_papers_access(api_db, user)
+    report = {"subject": "s", "signer_employee_id": "G1"}
+    refused = client.post("/api/v1/books/word-sessions", json=report)
+    assert refused.status_code in (403, 409), refused.text
+    rendered = client.post(
+        "/api/v1/documents/generate",
+        json={"template_id": "Report", "employee_id": None, "fields": {}},
+    )
+    assert rendered.json()["error"]["code"] == "REPORT_WORD_ONLY"
+
+
+def test_denied_author_is_refused_before_a_number_is_reserved(api_db, monkeypatch, tmp_path):
+    _seed_gs(api_db)
+    user = _make_user(api_db, role="operator")
+    perm_service.set_user_override(api_db, user.id, "books.create", "grant")
+    perm_service.set_user_override(api_db, user.id, "books.author", "deny")
+    client = _client(api_db, user, monkeypatch, tmp_path)
+    refused = client.post(
+        "/api/v1/books/word-sessions", json={"classification_code": "5/1", "subject": "No"}
+    )
+    assert refused.status_code == 403, refused.text
+    assert refused.json()["error"]["details"]["capability"] == "books.edit"
+    assert api_db.query(Book).count() == 0
+    # The UI hides what would be refused, and a Report cannot go round Word instead.
+    assert "books.author" not in client.get("/api/v1/auth/me/capabilities").json()
+    rendered = client.post(
+        "/api/v1/documents/generate",
+        json={"template_id": "Report", "employee_id": None, "fields": {}},
+    )
+    assert rendered.json()["error"]["code"] == "REPORT_WORD_ONLY"
+
+
+def test_a_temporary_grant_does_not_erase_a_denied_author(api_db):
+    from app.core.clock import utcnow
+    from app.services import book_service
+
+    user = _make_user(api_db, role="operator")
+    perm_service.set_user_override(api_db, user.id, "books.create", "grant")
+    perm_service.set_user_override(api_db, user.id, "books.author", "deny")
+    until = utcnow() + timedelta(hours=1)
+    perm_service.set_user_override(api_db, user.id, "books.author", "grant", expires_at=until)
+    assert book_service.may_author(api_db, user)
+    row = api_db.get(UserPermission, (user.id, "books.author"))
+    row.expires_at = utcnow() - timedelta(minutes=1)
+    perm_service.commit_overrides(api_db, user.id)
+    assert not book_service.may_author(api_db, user)
+    # The permissions page says so at once, not only after the sweep.
+    assert perm_service.get_user_overrides(api_db, user.id)["books.author"] == "deny"
+    perm_service.sweep_expired_grants(api_db)
+    assert not book_service.may_author(api_db, user)
 
 
 # ---------------------------------------------------------------------------

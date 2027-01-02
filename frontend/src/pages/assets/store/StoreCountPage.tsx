@@ -5,6 +5,8 @@ import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 
 import { Button } from '@/components/ui/button'
+import { PageError } from '@/pages/PageError'
+import { nothingToShow } from '@/lib/keptRead'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { api, ApiError, type StoreCountRead, type StoreCountWrite } from '@/lib/api'
@@ -68,9 +70,10 @@ export function StoreCountPage(): React.JSX.Element {
   const count = useQuery({ queryKey: storeKeys.count(countId ?? 0), queryFn: () => api.getStoreCount(countId!), enabled: countId !== null && editable })
   // A failed background refresh keeps the cached count: replacing the form would discard every entry.
   const cached = count.data !== undefined
+  if (nothingToShow(count)) return <PageError error={count.error} retry={count.refetch} />
 
   return <StoreShell title={t(countId === null ? 'assets.store.counts.new' : 'assets.store.counts.edit')} description={t('assets.store.counts.focusInstruction')}>
-    {!editable || !user ? <p role="alert">{t('assets.store.counts.readOnly')}</p> : <StoreQueryState isPending={countId !== null && count.isPending} error={cached ? null : count.error} onRetry={() => { void count.refetch() }} isEmpty={false} emptyMessage="" emptyDescription="">
+    {!editable || !user ? <p role="alert">{t('assets.store.counts.readOnly')}</p> : <StoreQueryState isPending={countId !== null && count.isPending} error={null} onRetry={() => { void count.refetch() }} isEmpty={false} emptyMessage="" emptyDescription="">
       {cached && count.error && <StoreQueryError error={count.error} onRetry={() => { void count.refetch() }} />}
       <CountForm key={`${user.id}:${countId ?? 'new'}`} userId={user.id} target={countId === null ? 'new' : `edit-${countId}`} saved={count.data} />
     </StoreQueryState>}

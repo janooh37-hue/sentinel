@@ -34,6 +34,9 @@ import { ledgerUnreadCountKey } from '@/lib/useLedgerUnreadCount'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { canSendEmail } from '@/lib/paperAccess'
 import { Button } from '@/components/ui/button'
+import { PageError } from '@/pages/PageError'
+import { nothingToShow } from '@/lib/keptRead'
+import { DashboardAlert } from '@/components/dashboard/DashboardAlert'
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
 import { useLedgerTabs } from '../useLedgerTabs'
 import { OutlookComposePage, type OutlookComposePrefill } from '../OutlookComposePage'
@@ -572,29 +575,17 @@ export function LedgerOutlookShell({ onNavigate }: LedgerOutlookShellProps = {})
     )
   }
 
-  if (requestedEntryQuery.isError) {
+  if (nothingToShow(requestedEntryQuery)) {
     return (
-      <div
-        className="flex flex-1 flex-col items-center justify-center gap-4 bg-background p-6"
-      >
-        {switcher && <div className="w-full max-w-[236px]">{switcher}</div>}
-        <div
-          dir="auto"
-          role="alert"
-          className="flex max-w-md flex-col items-center gap-4 rounded-2xl border border-destructive/30 bg-surface p-6 text-center"
-        >
-          <p className="text-sm font-medium text-foreground">{t('common.loadError')}</p>
-          <button
-            type="button"
-            onClick={() => void requestedEntryQuery.refetch()}
-            className="rounded-full bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
-          >
-            {t('common.retry')}
-          </button>
-        </div>
+      <div className="flex min-h-0 flex-1 flex-col bg-background">
+        {switcher && <div className="w-full max-w-[268px] p-4 pb-0">{switcher}</div>}
+        <PageError error={requestedEntryQuery.error} retry={requestedEntryQuery.refetch} />
       </div>
     )
   }
+
+  const refreshFailed = requestedEntryQuery.isError &&
+    <DashboardAlert className="m-3 shrink-0" message={t('common.refreshFailed')} onRetry={requestedEntryQuery.refetch} />
 
   if (isMobile) {
     // ── Mobile full-screen pane: selecting a row covers the list with the
@@ -651,6 +642,7 @@ export function LedgerOutlookShell({ onNavigate }: LedgerOutlookShellProps = {})
               </Sheet>
             )}
           </div>
+          {refreshFailed}
           <div className="flex min-h-0 flex-1">{readingPaneSlot}</div>
           {smartOverlays}
         </div>
@@ -700,7 +692,10 @@ export function LedgerOutlookShell({ onNavigate }: LedgerOutlookShellProps = {})
       {messageList}
 
       {/* Reading-pane slot — empty state or reading pane. */}
-      <div className="flex min-h-0 min-w-0">{readingPaneSlot}</div>
+      <div className="flex min-h-0 min-w-0 flex-col">
+        {refreshFailed}
+        <div className="flex min-h-0 min-w-0 flex-1">{readingPaneSlot}</div>
+      </div>
 
       {/* Context panel: the `auto` track lets the panel own its width
           (312px expanded / 42px collapsed) at the inline end. */}

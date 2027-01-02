@@ -7,10 +7,14 @@ const examples = {
   alerts: ['enable notifications', 'turn on notifications', 'enable push alerts', 'not getting alerts', 'تفعيل الاشعارات', 'افعل الاشعارات', 'تفعيل التنبيهات', 'ما توصلني تنبيهات'],
   images: ['attach a screenshot', 'include a photo', 'add pictures', 'upload an image', 'ارفق صورة', 'اضيف صورة', 'اضافة صور', 'رفع لقطة شاشة', 'سكرين شوت', 'اضيف سكرين شوت'],
   reply: ['track my ticket', 'check feedback status', 'read a response', 'see replies', 'find my feedback', 'متابعة الطلب', 'حالة البلاغ', 'وين الرد', 'الرد على سؤالي', 'الردود', 'ملاحظاتي'],
+  page: ['page not available', 'link does not open', 'page not found', 'page is missing from my menu', 'الصفحة لا تفتح', 'ما تفتح الصفحة', 'صفحة غير متاحة'],
+  work: ['need a page for my work', 'get more permissions', 'change my permissions', 'احتاج صفحة لعملي', 'تغيير صلاحياتي', 'زيادة صلاحيات'],
+  load: ['page is not loading', 'system is slow', 'no connection', 'cannot connect', 'الصفحة لا تحمل', 'النظام بطيء', 'لا يوجد اتصال', 'انقطع الاتصال'],
+  unsaved: ['lost my work', 'form was not saved', 'recover my draft', 'ضاع عملي', 'لم يتم حفظ النموذج', 'استرجاع المسودة'],
   reopen: ['reopen ticket', 'still broken', 'problem not fixed', 'issue unresolved', 'اعادة فتح البلاغ', 'المشكلة مستمرة', 'ما انحلت المشكلة', 'لم تحل'],
 }
 
-type Topic = keyof typeof examples
+export type Topic = keyof typeof examples
 
 export function normalizeFaq(text: string): string {
   return text.toLowerCase()

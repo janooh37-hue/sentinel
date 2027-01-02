@@ -31,6 +31,8 @@ import {
 import { toast } from '@/lib/toast'
 import { cn } from '@/lib/utils'
 import { NotFoundPage } from '@/pages/NotFoundPage'
+import { PageError } from '@/pages/PageError'
+import { DashboardAlert } from '@/components/dashboard/DashboardAlert'
 
 import { FeedbackStatusBadge } from './FeedbackStatusBadge'
 
@@ -74,22 +76,11 @@ function FeedbackDetail({ id }: { id: number }): React.JSX.Element {
     )
   }
   // A transient refresh failure must not unmount the conversation or its draft.
-  if (!detail) {
-    if (query.error instanceof ApiError && query.error.status === 404) return <NotFoundPage />
-    return (
-      <Page>
-        <div role="alert" className="flex flex-col items-start gap-3 rounded-xl border border-border bg-surface p-4 text-sm">
-          <p className="text-destructive-text">{apiErrorMessage(query.error)}</p>
-          <Button variant="secondary" size="sm" onClick={() => void query.refetch()}>
-            {t('feedback.mine.retry')}
-          </Button>
-        </div>
-      </Page>
-    )
-  }
+  if (!detail) return <PageError error={query.error} retry={query.refetch} />
 
   return (
     <Page>
+      {query.isError && <DashboardAlert className="mb-3" message={t('common.refreshFailed')} onRetry={query.refetch} />}
       <header className="flex flex-col gap-2">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[0.82em] text-muted-foreground">
           <bdi dir="ltr" className="font-mono text-foreground">{detail.ref}</bdi>

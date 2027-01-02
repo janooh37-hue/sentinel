@@ -3533,11 +3533,6 @@ export const api = {
   ) => request<UserPermissionRead>('PUT', `/auth/users/${id}/permissions/bulk`, { items }),
 
   // --- permission requests (Task 10) ---
-  /** Submit a capability request for the signed-in user.
-   * The backend is idempotent — if a pending request already exists for this
-   * capability it returns the existing row rather than 409. */
-  requestPermission: (capability: string) =>
-    request<unknown>('POST', '/permissions/requests', { capability }),
   /** List permission requests — admins see all, operators see their own. */
   listPermissionRequests: () =>
     request<PermissionRequestRead[]>('GET', '/permissions/requests'),

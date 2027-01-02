@@ -318,7 +318,7 @@ describe('activity print setup', () => {
     expect(sheet()).not.toHaveTextContent('Private')
   })
 
-  it('hides and evicts restricted paper rows after scope denial and recovers on retry without clearing other caches', async () => {
+  it('hides and evicts restricted paper rows after scope denial and recovers on the next read without clearing other caches', async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     client.setQueryData(['unrelated-paper-cache'], { keep: true })
     client.setQueryData(activityStatementQueryKey(7, 'G3190', null, '2026-10-27', true, true), withCovers)
@@ -335,15 +335,17 @@ describe('activity print setup', () => {
     await act(async () => {
       await client.refetchQueries({ queryKey: [ACTIVITY_STATEMENT_QUERY], type: 'active' })
     })
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument())
-    expect(screen.getByRole('button', { name: 'Print' })).toBeDisabled()
+    expect(await screen.findByRole('heading', { level: 1, name: i18n.t('notFound.title') })).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Print' })).not.toBeInTheDocument()
     expect(screen.queryByText('Restricted receiving post')).not.toBeInTheDocument()
     expect(sheet()).toBeNull()
     expect(JSON.stringify(client.getQueryCache().getAll().map((query) => query.state.data ?? null))).not.toContain('Restricted receiving post')
     expect(client.getQueryData(['unrelated-paper-cache'])).toEqual({ keep: true })
     expect(client.getQueryData(otherEmployee)).toEqual({ items: ITEMS })
 
-    await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    await act(async () => {
+      await client.refetchQueries({ queryKey: [ACTIVITY_STATEMENT_QUERY], type: 'active' })
+    })
     await waitFor(() => expect(sheet()).toHaveTextContent('Restricted receiving post'))
     expect(screen.getByRole('button', { name: 'Print' })).toBeEnabled()
   })
@@ -792,6 +794,15 @@ describe('attendance print setup', () => {
     await waitFor(() => expect(sheet()).not.toHaveTextContent('8 h'))
     expect(await screen.findByRole('alert')).toBeInTheDocument()
     expect(window.print).not.toHaveBeenCalled()
+  })
+
+  it.each(['attendance', 'activity'])('replaces the %s print page when the employee never loaded, and opens it on retry', async (kind) => {
+    getEmployeeDetail.mockRejectedValueOnce(new ApiError(503, 'UNAVAILABLE', 'down'))
+    renderAt(`/employees/G3190/${kind}/print?lang=en`)
+    expect(await screen.findByRole('heading', { level: 1, name: i18n.t('pageError.title') })).toBeVisible()
+    expect(screen.queryByText(i18n.t('statementPrint.employeeFailed'))).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: i18n.t('common.retry') }))
+    await waitFor(() => expect(sheet()).toBeInTheDocument())
   })
 
   it('fetches each month and the previous duty date separately', async () => {

@@ -6,7 +6,7 @@ import { toast } from '@/lib/toast'
 
 import { api, ApiError, apiErrorMessage, type BookRead, type Confidentiality } from '@/lib/api'
 import { useAuth } from '@/lib/authContext'
-import { canOpenPapers, canWriteCategory } from '@/lib/paperAccess'
+import { canOpenPapers, canStartWordPaper, canWriteCategory } from '@/lib/paperAccess'
 import { scopedRoleOf } from '@/lib/scopedRole'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { DialogContent, DialogDescription, DialogHeader, DialogRoot, DialogTitle } from '@/components/ui/dialog'
@@ -33,7 +33,7 @@ const ERROR_KEYS: Record<string, string | undefined> = {
 export function DeriveRecordDialog({ book, kind, open, onOpenChange }: Props): React.JSX.Element | null {
   const { user } = useAuth()
   const { has } = useCapabilities()
-  if (!user || scopedRoleOf(user) !== null || book.access_scope !== 'full' || !has('books.create') || !canOpenPapers(has)) return null
+  if (!user || scopedRoleOf(user) !== null || book.access_scope !== 'full' || !canStartWordPaper(has) || !canOpenPapers(has)) return null
   return (
     <DialogRoot open={open} onOpenChange={onOpenChange}>
       {open && <Body key={`${book.id}-${kind}`} book={book} kind={kind} close={() => onOpenChange(false)} />}

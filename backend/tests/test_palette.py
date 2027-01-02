@@ -202,7 +202,12 @@ def test_general_book_never_claims_to_link_a_person(api_db: Session) -> None:
 
 
 @pytest.mark.parametrize(
-    "deny", [("books.create",), ("books.edit",), tuple(sorted(WRITE_CATEGORY_CAPABILITY_IDS))]
+    "deny",
+    [
+        ("books.create",),
+        ("books.edit", "books.author"),
+        tuple(sorted(WRITE_CATEGORY_CAPABILITY_IDS)),
+    ],
 )
 def test_letter_requires_word_creation_and_a_writable_category(
     api_db: Session, deny: tuple[str, ...]

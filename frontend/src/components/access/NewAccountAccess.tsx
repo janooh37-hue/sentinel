@@ -16,6 +16,7 @@ import {
   copiedAccess,
   ledgerWriterAccess,
   permissionOverrides,
+  withOwnPapers,
   type AccessState,
   type PermissionChange,
 } from '@/lib/permissionGroups'
@@ -85,11 +86,12 @@ export function useNewAccountAccess(role: UserRole, employeeId: string | null, e
       if (!sourceRead.data) return null
       base = copiedAccess(sourceRead.data, catalog.entries, roleDefaults)
     } else base = start === START_LEDGER ? ledgerWriterAccess(catalog.entries) : roleDefaults
-    return {
+    const ownPapers = edits.filter(({ capability }) => capability === 'books.author').at(-1)
+    return withOwnPapers({
       effective: applyPermissionChanges(base, edits, roleDefaults),
       roleDefaults,
       ceiling: roleRead.data.ceiling === null ? null : new Set(roleRead.data.ceiling),
-    }
+    }, (ownPapers ? ownPapers.effect : sourceRead.data?.overrides['books.author']) === 'deny')
   }, [catalog.entries, catalogReady, edits, roleRead.data, sourceId, sourceRead.data, start])
 
   const failed = roleRead.failed || (catalog.status === 'error' && !catalog.refreshFailed) || (sourceId !== null && sourceRead.failed)

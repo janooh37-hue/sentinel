@@ -282,6 +282,30 @@ class SyntheticApi {
       })
       return
     }
+    if (method === 'GET' && path === '/email/draft-templates') {
+      await this.fulfillJson(route, { overrides: {}, tokens: {} })
+      return
+    }
+    if (method === 'GET' && path === '/notify/templates') {
+      await this.fulfillJson(route, [])
+      return
+    }
+    if (method === 'GET' && path === '/settings/form-papers') {
+      await this.fulfillJson(route, { protect_only: false, forms: {} })
+      return
+    }
+    if (method === 'GET' && path === '/books/approval-summary') {
+      await this.fulfillJson(route, {
+        can_view_sent: false,
+        available_received_kinds: [],
+        signature: { count: 0, oldest: null },
+        review: { count: 0, oldest: null },
+        sent: { count: 0, oldest: null },
+        returned_count: 0,
+        actionable_count: 0,
+      })
+      return
+    }
     if (method === 'GET' && path === '/inmate-violations/statistics/awaiting-close') {
       await this.fulfillJson(route, { months: [], count: 0 })
       return

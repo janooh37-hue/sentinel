@@ -19,9 +19,6 @@ vi.mock('@/lib/authContext', async (load) => ({
   ...await load<object>(),
   useAuth: () => ({ user: { id: auth.userId } }),
 }))
-vi.mock('@/lib/useCapabilityCatalog', () => ({ useCapabilityCatalog: () => ({
-  requestState: () => ({ kind: 'not_requestable' }),
-}) }))
 vi.mock('@/lib/useCapabilities', () => ({
   useCapabilities() {
     const { data } = useQuery<string[]>({ queryKey: ['my-capabilities'], queryFn: skipToken })

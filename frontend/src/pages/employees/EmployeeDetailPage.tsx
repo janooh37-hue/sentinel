@@ -27,7 +27,7 @@ import type { EmployeeStatus } from '@/lib/api'
 import { TRAINING_VIEW_CAP } from '@/lib/training'
 import { AuthContext } from '@/lib/authContext'
 import { isQuickActionAllowed } from '@/lib/dashboardLayout'
-import { NotFoundPage } from '@/pages/NotFoundPage'
+import { PageError } from '@/pages/PageError'
 import { pickEmployeeName } from '@/lib/employeeName'
 import { recordRecentEmployee } from '@/lib/employeeRecents'
 import {
@@ -246,10 +246,9 @@ export function EmployeeDetailPage(): React.JSX.Element {
       </div>
     )
   }
-  if (error instanceof ApiError && error.status === 404) return <NotFoundPage />
-  const loadError = error && <EmployeeLoadError error={error} retry={() => void refetch()} />
   // A transient refresh failure must not unmount an editor or upload queue.
-  if (!data || (error instanceof ApiError && error.status < 500)) return <>{loadError}</>
+  if (!data || (error instanceof ApiError && error.status < 500)) return <PageError error={error} retry={refetch} />
+  const loadError = error && <EmployeeLoadError retry={() => void refetch()} />
 
   const name = pickEmployeeName(data.employee, i18n.language)
   const canEdit = has('employees.edit')

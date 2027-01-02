@@ -31,7 +31,7 @@ export const FLEET_REPORTER_SERVICES = ['General Book', 'Report'] as const
 /** All signed-in users can search general help and follow their own submissions. */
 const MY_FEEDBACK_PATH = /^\/feedback(?:\/(?:faq|\d+))?$/
 
-/** Whether a scoped role may open `pathname`; everything else redirects to `/`. */
+/** Whether a scoped role may open `pathname`; everything else reads as unavailable. */
 export function scopedRouteAllowed(
   role: ScopedRoleName,
   pathname: string,

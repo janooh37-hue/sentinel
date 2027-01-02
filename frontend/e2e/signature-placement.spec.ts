@@ -140,7 +140,7 @@ class SyntheticApi {
   imageOutcomes: ImageOutcome[] = []
   identifyMode = false
 
-  private revision = 3
+  revision = 3
   private pageCount = 1
   private defaultPosition = { page: 1, x: 0.3, y: 0.4 }
   private position = { ...this.defaultPosition }
@@ -591,13 +591,16 @@ for (const viewport of VIEWPORTS) {
       await typeMm(copy.top, '120.5')
 
       // The overlay sits at the typed position on the rendered page (612 x 792 pt).
-      const pageBox = await page.locator('[data-pdf-page]').first().boundingBox()
-      const sig = await overlay.boundingBox()
-      if (!pageBox || !sig) throw new Error('missing bounding box')
-      const toMm = (px: number, pagePx: number, pagePt: number): number =>
-        ((px / pagePx) * pagePt * 25.4) / 72
-      expect(Math.abs(toMm(sig.x - pageBox.x, pageBox.width, 612) - 38)).toBeLessThan(1)
-      expect(Math.abs(toMm(sig.y - pageBox.y, pageBox.height, 792) - 120.5)).toBeLessThan(1)
+      // Both boxes are read in one step: the page can still scroll between two reads.
+      await expect.poll(() => overlay.evaluate((element) => {
+        const sheet = document.querySelector('[data-pdf-page]')!.getBoundingClientRect()
+        const sig = element.getBoundingClientRect()
+        const mm = (px: number, pagePx: number, pagePt: number) => ((px / pagePx) * pagePt * 25.4) / 72
+        return Math.max(
+          Math.abs(mm(sig.x - sheet.x, sheet.width, 612) - 38),
+          Math.abs(mm(sig.y - sheet.y, sheet.height, 792) - 120.5),
+        )
+      })).toBeLessThan(1)
 
       // Save sends exactly the typed position.
       await page.getByRole('button', { name: copy.save }).click()
@@ -745,6 +748,41 @@ test('cancelling a dirty draft discards it without saving', async ({ page, backe
   await dialog.getByRole('button', { name: copy.discard }).click()
   await expect(dialog).toBeHidden()
   expect(backend.positionPuts).toEqual([]) // discarded, never sent
+})
+
+test('a failed refresh keeps the unsaved draft and its leave warning', async ({ page, backend }) => {
+  const copy = COPY.en
+  await prepareApp(page, 'en', DESKTOP)
+  const overlay = draggableOverlay(page, 'en')
+  await expect(overlay.locator('img')).toBeVisible()
+  await overlay.focus()
+  await page.keyboard.press('Shift+ArrowRight')
+  const left = page.getByLabel(copy.left)
+  await expect(left).not.toHaveValue(INITIAL_LEFT_MM)
+  const moved = await left.inputValue()
+
+  // Someone else saved first, and the server is down when the page asks for their version.
+  let down = true
+  await page.route(/\/documents\/\d+\/signature/, (route) => {
+    if (!down) return route.fallback()
+    const [status, code] = route.request().method() === 'GET' ? [503, 'UNAVAILABLE'] : [409, 'SIGNATURE_REVISION_CONFLICT']
+    return route.fulfill({ status, json: { error: { code, message: 'synthetic', details: {} } } })
+  })
+  await page.getByRole('button', { name: copy.save }).click()
+  await expect(page.getByText("Couldn't refresh. Showing the last loaded data.")).toBeVisible({ timeout: 15_000 })
+  await expect(left).toHaveValue(moved)
+
+  // The server is back, with the document at a later revision.
+  down = false
+  backend.revision += 1
+  await page.getByRole('alert').filter({ hasText: "Couldn't refresh" }).getByRole('button').click()
+  await expect(page.getByText("Couldn't refresh. Showing the last loaded data.")).toBeHidden()
+  await expect(left).toHaveValue(moved)
+  await expect(page.getByText('Your position is kept but not saved.')).toBeVisible()
+
+  await page.getByRole('button', { name: copy.cancel }).click()
+  await expect(page.getByRole('dialog', { name: copy.unsavedTitle })).toBeVisible()
+  expect(backend.positionPuts).toEqual([])
 })
 
 test('legacy candidate thumbnails decode and display through the repaired shared transport', async ({

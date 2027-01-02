@@ -15,6 +15,9 @@ import { DialogRoot, DialogContent, DialogHeader, DialogTitle, DialogDescription
 import { SavedRecordActions } from '@/components/books/SavedRecordActions'
 import { pickEmployeeName } from '@/lib/employeeName'
 import { booksLedgerHref, createdRecordState, readLedgerReturn } from '@/pages/ledger/booksLedgerReturn'
+import { NotFoundPage } from '@/pages/NotFoundPage'
+import { PageError } from '@/pages/PageError'
+import { DashboardAlert } from '@/components/dashboard/DashboardAlert'
 import { WordSteps } from './WordSteps'
 
 const DocPdfCanvas = lazy(() => import('@/pages/application/DocPdfCanvas'))
@@ -62,7 +65,8 @@ export function WordSessionPage(): React.JSX.Element {
     },
   })
   const noActiveSession = sessionQuery.error instanceof ApiError && sessionQuery.error.status === 409 && sessionQuery.error.code === 'NO_ACTIVE_SESSION'
-  const finishedBook = finishMutation.data ?? (noActiveSession ? bookQuery.data : undefined)
+  // Only while the record can still be read: the finished copy must not outlive that.
+  const finishedBook = bookQuery.data && (finishMutation.data ?? (noActiveSession ? bookQuery.data : undefined))
   const active = Boolean(session) && !finishedBook && !noActiveSession
   const saveStatusQuery = useQuery({
     queryKey: ['word-save-status', session?.token],
@@ -135,19 +139,17 @@ export function WordSessionPage(): React.JSX.Element {
     setTemplateAction(action)
   }
   const error = bookQuery.error ?? (!noActiveSession ? sessionQuery.error : null)
-  if (error) return (
-    <div role="alert" className="flex flex-wrap items-center gap-3 p-3 sm:p-6">
-      <span className="text-sm text-destructive">{apiErrorMessage(error)}</span>
-      <Button type="button" variant="outline" disabled={bookQuery.isFetching || sessionQuery.isFetching} onClick={() => {
-        if (bookQuery.isError) void bookQuery.refetch()
-        if (sessionQuery.isError && !noActiveSession) void sessionQuery.refetch()
-      }}>{t('common.retry')}</Button>
-    </div>
-  )
+  if (error instanceof ApiError && (error.status === 403 || error.status === 404)) return <NotFoundPage />
+  const retry = () => Promise.all([
+    bookQuery.isError && bookQuery.refetch(),
+    sessionQuery.isError && !noActiveSession && sessionQuery.refetch(),
+  ])
+  if (error && (!book || (!session && !finishedBook))) return <PageError error={error} retry={retry} />
   if (!book || (!session && !finishedBook)) return <p className="p-3 text-muted-foreground sm:p-6">{t('common.loading')}</p>
 
   return (
     <div className="flex flex-1 flex-col overflow-auto bg-background lg:overflow-hidden" dir={i18n.language.startsWith('ar') ? 'rtl' : 'ltr'}>
+      {error && <DashboardAlert className="m-3 shrink-0" message={t('common.refreshFailed')} onRetry={retry} />}
       <header className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-b border-hairline bg-surface px-3 py-2.5 sm:gap-x-6 sm:gap-y-3 sm:px-6 sm:py-3">
         <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 sm:gap-x-4">
           <h1 className="text-base font-semibold sm:text-lg">{t(finishedBook ? 'books.word.finishedPageTitle' : 'books.word.sessionTitle')}</h1>

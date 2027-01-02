@@ -10,7 +10,7 @@
 
 import type { Theme } from './api'
 
-export const LIGHT_THEME_COLOR = '#f5f4f1'
+export const LIGHT_THEME_COLOR = '#f1f5f8'
 export const DARK_THEME_COLOR = '#0a0e18'
 
 export type FontScale = number

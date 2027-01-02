@@ -7,7 +7,7 @@
  *
  * Covers iPhone portrait viewports (375×812, 393×852, 430×932) and landscape (852×393)
  * in English (LTR) and Arabic (RTL), light and dark themes, and Aa24 large text:
- *   - Dynamic `<meta name="theme-color">` matches `--bg` (`#f5f4f1` light, `#0a0e18` dark)
+ *   - Dynamic `<meta name="theme-color">` matches `--bg` (`#f1f5f8` light, `#0a0e18` dark)
  *     and `color-scheme` follows the active theme.
  *   - Compact `MobileTopBar` (<= 60px excluding `--safe-top`) with canvas-matched background.
  *   - Edge-to-edge `BottomTabBar` flush at `bottom: 0`, full viewport width, carrying
@@ -52,7 +52,7 @@ const EPS = 1
 const TOPBAR_MAX_CONTENT_HEIGHT = 60
 
 const THEME_TOKENS: Record<Theme, { hex: string; rgb: string }> = {
-  light: { hex: '#f5f4f1', rgb: 'rgb(245, 244, 241)' },
+  light: { hex: '#f1f5f8', rgb: 'rgb(241, 245, 248)' },
   dark: { hex: '#0a0e18', rgb: 'rgb(10, 14, 24)' },
 }
 

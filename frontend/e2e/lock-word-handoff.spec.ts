@@ -56,11 +56,11 @@ const COPY = {
     finishedPrefix: 'Book saved',
     lock: 'App locked',
     manageTemplates: 'Manage templates',
-    noSave: 'No save from Word yet',
+    noSave: 'Save in Word (Ctrl+S) to see the live paper preview here.',
     reserved: 'Book created — number reserved',
-    saved: /Saved from Word/,
     subject: 'Subject*',
     unlock: 'Unlock',
+    wordPage: 'Edit book in Word',
   },
   ar: {
     classification: 'التبويب*',
@@ -70,9 +70,7 @@ const COPY = {
     finishedPrefix: 'تم حفظ الكتاب',
     lock: 'التطبيق مقفل',
     manageTemplates: 'إدارة القوالب',
-    noSave: 'لم يصل أي حفظ من Word بعد',
     reserved: 'تم إنشاء الكتاب وحجز الرقم',
-    saved: /تم الحفظ من Word/,
     subject: 'الموضوع*',
     unlock: 'إلغاء القفل',
   },
@@ -456,6 +454,9 @@ class SyntheticApi {
         'documents.generate',
         'books.view',
         'books.service.General Book',
+        'books.create',
+        'books.edit',
+        `books.writecategory.${CLASSIFICATION_CODE}`,
         ...(this.workforceAllowed ? ['workforce.dashboard.view'] : []),
       ])
       return
@@ -545,6 +546,18 @@ class SyntheticApi {
       return
     }
     if (method === 'GET' && path === '/notify/templates') {
+      await this.fulfillJson(route, [])
+      return
+    }
+    if (method === 'GET' && path === '/settings/form-papers') {
+      await this.fulfillJson(route, { protect_only: false, forms: {} })
+      return
+    }
+    if (method === 'GET' && path === '/feedback/mine') {
+      await this.fulfillJson(route, [])
+      return
+    }
+    if (method === 'GET' && path === '/books/awaiting-scan') {
       await this.fulfillJson(route, [])
       return
     }
@@ -746,6 +759,27 @@ class SyntheticApi {
     }
 
     const wordSessionMatch = path.match(/^\/books\/(\d+)\/word-sessions$/)
+    if (wordSessionMatch && method === 'GET') {
+      const book = this.requiredBook(Number(wordSessionMatch[1]))
+      if (!book.edit_session) {
+        await route.fulfill({
+          status: 409,
+          contentType: 'application/json',
+          body: JSON.stringify({ error: { code: 'NO_ACTIVE_SESSION', message: 'No active editing session for this book' } }),
+        })
+        return
+      }
+      await this.fulfillJson(route, {
+        ...this.sessionFor(book, 1),
+        created_at: book.edit_session.created_at,
+        last_put_at: book.edit_session.last_put_at,
+        template_name: null,
+        subject: book.subject,
+        recipient_name: null,
+        cc: [],
+      })
+      return
+    }
     if (wordSessionMatch && method === 'DELETE') {
       const bookId = Number(wordSessionMatch[1])
       this.discardedBookIds.push(bookId)
@@ -845,7 +879,8 @@ async function fillGeneralBook(page: Page, locale: Locale, subject: string): Pro
   await page.getByRole('option', { name: new RegExp(`^${CLASSIFICATION_CODE.replace('/', '\\/')}`) }).click()
 }
 
-async function createHandoff(
+/** Creates a General Book, which opens on its own Word page. */
+async function createBook(
   page: Page,
   backend: SyntheticApi,
   locale: Locale,
@@ -855,8 +890,16 @@ async function createHandoff(
   await page.getByRole('button', { name: COPY[locale].create, exact: true }).click()
   await expect.poll(() => backend.createdBookIds.length).toBeGreaterThan(0)
   const book = backend.latestCreatedBook()
-  await expectHandoff(page, locale, book.ref_number)
+  await expectWordPage(page, book)
   return book
+}
+
+const finishButton = (page: Page): Locator => page.getByRole('button', { name: COPY.en.finish, exact: true })
+
+async function expectWordPage(page: Page, book: SyntheticBook): Promise<void> {
+  await expect(page).toHaveURL(new RegExp(`/books/${book.id}/word$`))
+  await expect(page.getByRole('heading', { level: 1, name: COPY.en.wordPage, exact: true })).toBeVisible()
+  await expect(page.locator('#main-content').getByText(book.ref_number, { exact: true })).toBeVisible()
 }
 
 function lockDialog(page: Page, locale: Locale): Locator {
@@ -1006,14 +1049,13 @@ async function expectHeapMarker(page: Page): Promise<void> {
     .toBe('retained')
 }
 
-test('main reported path: password input works above an existing Word handoff and retains it through Finish', async ({
+test('main reported path: password input works above an open Word page and retains it through Finish', async ({
   page,
   backend,
 }, testInfo) => {
   const locale = await prepareApp(page, backend, { locale: 'en', savedLayout: 'band' })
-  const book = await createHandoff(page, backend, locale, 'Main retained handoff')
-  const waiting = handoffDialog(page, locale)
-  await expect(waiting.getByRole('button', { name: COPY.en.finish, exact: true })).toBeDisabled()
+  const book = await createBook(page, backend, locale, 'Main retained page')
+  await expect(finishButton(page)).toBeDisabled()
   await setHeapMarker(page)
 
   await idleLock(page, locale)
@@ -1025,23 +1067,18 @@ test('main reported path: password input works above an existing Word handoff an
   expect(backend.discardedBookIds).toEqual([])
 
   await unlockWithKeyboard(page, locale)
-  await expectHandoff(page, locale, book.ref_number)
-  await expect(page).toHaveURL(/\/services\/general_book/)
+  await expectWordPage(page, book)
   await expectHeapMarker(page)
-  await expect(waiting.getByText(COPY.en.noSave, { exact: true })).toBeVisible()
-  await expect(waiting.getByRole('button', { name: COPY.en.finish, exact: true })).toBeDisabled()
+  await expect(page.getByText(COPY.en.noSave, { exact: true })).toBeVisible()
+  await expect(finishButton(page)).toBeDisabled()
 
   backend.markSaved(book.id)
   await page.clock.fastForward(POLL_ADVANCE_MS)
-  await expect(waiting.getByText(COPY.en.saved)).toBeVisible()
-  const finish = waiting.getByRole('button', { name: COPY.en.finish, exact: true })
-  await expect(finish).toBeEnabled()
-  await finish.click()
+  await expect(page.getByText(COPY.en.noSave, { exact: true })).toHaveCount(0)
+  await expect(finishButton(page)).toBeEnabled()
+  await finishButton(page).click()
 
-  const finished = page.getByRole('dialog', {
-    name: new RegExp(`^${COPY.en.finishedPrefix}.*${book.ref_number.replaceAll('/', '\\/')}`),
-  })
-  await expect(finished).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1, name: COPY.en.finishedPrefix, exact: true })).toBeVisible()
   await expectHeapMarker(page)
   expect(backend.createdBookIds).toEqual([book.id])
   expect(backend.finishedBookIds).toEqual([book.id])
@@ -1058,7 +1095,7 @@ test('save while locked and repeated desktop lock cycles keep one session and on
     savedLayout: 'console',
     viewport: WIDE_DESKTOP,
   })
-  const book = await createHandoff(page, backend, locale, 'Save while locked')
+  const book = await createBook(page, backend, locale, 'Save while locked')
   const firstPollCount = backend.saveStatusRequests
 
   await idleLock(page, locale)
@@ -1066,21 +1103,18 @@ test('save while locked and repeated desktop lock cycles keep one session and on
   backend.markSaved(book.id)
   await page.clock.fastForward(POLL_ADVANCE_MS)
   await expect.poll(() => backend.saveStatusRequests).toBeGreaterThan(firstPollCount)
-  expect(backend.getBookRequests).toBeLessThan(backend.saveStatusRequests)
   await unlockWithKeyboard(page, locale)
 
-  const handoff = await expectHandoff(page, locale, book.ref_number)
-  await expect(handoff.getByText(COPY.en.saved)).toBeVisible()
+  await expectWordPage(page, book)
+  await expect(finishButton(page)).toBeEnabled()
   await idleLock(page, locale)
   await unlockWithKeyboard(page, locale)
   await page.clock.fastForward(1_000)
   await expect(lockDialog(page, locale)).toBeHidden()
-  await expectHandoff(page, locale, book.ref_number)
+  await expectWordPage(page, book)
 
-  await handoff.getByRole('button', { name: COPY.en.finish, exact: true }).click()
-  await expect(
-    page.getByRole('dialog', { name: new RegExp(`^${COPY.en.finishedPrefix}`) }),
-  ).toBeVisible()
+  await finishButton(page).click()
+  await expect(page.getByRole('heading', { level: 1, name: COPY.en.finishedPrefix, exact: true })).toBeVisible()
   expect(backend.createdBookIds).toEqual([book.id])
   expect(backend.finishedBookIds).toEqual([book.id])
   expect(backend.reopenedBookIds).toEqual([])
@@ -1091,7 +1125,7 @@ test('incorrect password and a settled network error stay locked, allow editable
   backend,
 }) => {
   const locale = await prepareApp(page, backend)
-  const book = await createHandoff(page, backend, locale, 'Retry retained handoff')
+  const book = await createBook(page, backend, locale, 'Retry retained page')
   await idleLock(page, locale)
   backend.queueVerification('wrong-password', 'network-error')
 
@@ -1117,9 +1151,9 @@ test('incorrect password and a settled network error stay locked, allow editable
   releaseVerification()
 
   await expect(lockDialog(page, locale)).toBeHidden()
-  const handoff = await expectHandoff(page, locale, book.ref_number)
-  await expect(handoff.getByText(COPY.en.noSave, { exact: true })).toBeVisible()
-  await expect(handoff.getByRole('button', { name: COPY.en.finish, exact: true })).toBeDisabled()
+  await expectWordPage(page, book)
+  await expect(page.getByText(COPY.en.noSave, { exact: true })).toBeVisible()
+  await expect(finishButton(page)).toBeDisabled()
   expect(backend.finishedBookIds).toEqual([])
   expect(backend.discardedBookIds).toEqual([])
 
@@ -1137,9 +1171,8 @@ test('nested discard confirmation survives Escape, focus traversal, and applicat
   backend,
 }) => {
   const locale = await prepareApp(page, backend, { savedLayout: 'stack' })
-  const book = await createHandoff(page, backend, locale, 'Nested confirmation retained')
-  const handoff = handoffDialog(page, locale)
-  await handoff.getByRole('button', { name: COPY.en.discard, exact: true }).click()
+  const book = await createBook(page, backend, locale, 'Nested confirmation retained')
+  await page.getByRole('button', { name: COPY.en.discard, exact: true }).click()
   const confirmation = page.getByRole('dialog', { name: COPY.en.discardConfirm, exact: true })
   await expect(confirmation).toBeVisible()
   const confirmationText = 'The book will be voided; its number stays in the register. Continue?'
@@ -1193,17 +1226,15 @@ test('Finish completing while locked retains the finished view without a duplica
   backend,
 }) => {
   const locale = await prepareApp(page, backend)
-  const book = await createHandoff(page, backend, locale, 'Finish settles under lock')
+  const book = await createBook(page, backend, locale, 'Finish settles under lock')
   backend.markSaved(book.id)
   await page.clock.fastForward(POLL_ADVANCE_MS)
-  const handoff = handoffDialog(page, locale)
-  const finish = handoff.getByRole('button', { name: COPY.en.finish, exact: true })
-  await expect(finish).toBeEnabled()
+  await expect(finishButton(page)).toBeEnabled()
 
   const releaseFinish = backend.deferNextFinish()
-  await finish.click()
+  await finishButton(page).click()
   await expect.poll(() => backend.finishedBookIds).toEqual([book.id])
-  await expect(finish).toBeDisabled()
+  await expect(finishButton(page)).toBeDisabled()
   await idleLock(page, locale)
 
   releaseFinish()
@@ -1215,29 +1246,25 @@ test('Finish completing while locked retains the finished view without a duplica
   expect(backend.finishedBookIds).toEqual([book.id])
 
   await unlockWithKeyboard(page, locale)
-  await expect(
-    page.getByRole('dialog', { name: new RegExp(`^${COPY.en.finishedPrefix}`) }),
-  ).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1, name: COPY.en.finishedPrefix, exact: true })).toBeVisible()
   expect(backend.finishedBookIds).toEqual([book.id])
   expect(backend.createdBookIds).toEqual([book.id])
 })
 
-test('late create response replaces the prior token only after unlock and does not mount over the lock', async ({
+test('late create response stays behind the lock and opens the new book once unlocked', async ({
   page,
   backend,
 }) => {
   const locale = await prepareApp(page, backend)
-  const first = await createHandoff(page, backend, locale, 'First token')
-  const firstDialog = handoffDialog(page, locale)
-  await firstDialog.getByRole('button', { name: COPY.en.discard, exact: true }).click()
+  const first = await createBook(page, backend, locale, 'First token')
+  await page.getByRole('button', { name: COPY.en.discard, exact: true }).click()
   const confirmation = page.getByRole('dialog', { name: COPY.en.discardConfirm, exact: true })
   await confirmation.getByRole('button', { name: COPY.en.discardConfirm, exact: true }).click()
-  await expect(firstDialog).toBeHidden()
+  await expect(page).toHaveURL(/\/services\/general_book/)
   expect(backend.discardedBookIds).toEqual([first.id])
 
   const releaseCreate = backend.deferNextCreate()
-  const subject = page.getByRole('textbox', { name: COPY.en.subject, exact: true })
-  await subject.fill('Replacement token arrives while locked')
+  await fillGeneralBook(page, locale, 'Replacement token arrives while locked')
   await page.getByRole('button', { name: COPY.en.create, exact: true }).click()
   await expect.poll(() => backend.createdSubjects.length).toBe(2)
   await idleLock(page, locale)
@@ -1246,13 +1273,14 @@ test('late create response replaces the prior token only after unlock and does n
   await expect.poll(() => backend.createdBookIds.length).toBe(2)
   const replacement = backend.latestCreatedBook()
   await expect(page.locator('#lock-pwd')).toBeFocused()
-  await expect(handoffDialog(page, locale)).toHaveCount(0)
-  await expect(page.getByText(replacement.ref_number, { exact: true })).toBeHidden()
+  // The app may already be on the new page; nothing of it can be seen or used.
+  await expect(page).toHaveURL(new RegExp(`/books/${replacement.id}/word$`))
+  await expect(page.getByText(replacement.ref_number, { exact: true }).first()).toBeHidden()
+  await expectFocusInside(page, '.lock-overlay')
 
   await unlockWithKeyboard(page, locale)
-  const replacementDialog = await expectHandoff(page, locale, replacement.ref_number)
-  await expect(replacementDialog.getByText(first.ref_number, { exact: true })).toHaveCount(0)
-  await expectFocusInside(page, '[role="dialog"]')
+  await expectWordPage(page, replacement)
+  await expect(page.locator('#main-content').getByText(first.ref_number, { exact: true })).toHaveCount(0)
   expect(backend.createdBookIds).toEqual([first.id, replacement.id])
   expect(backend.createdSubjects).toEqual(['First token', 'Replacement token arrives while locked'])
   expect(backend.finishedBookIds).toEqual([])

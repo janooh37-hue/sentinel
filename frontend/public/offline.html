@@ -3,36 +3,72 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <meta name="theme-color" content="#f5f4f1" media="(prefers-color-scheme: light)" />
-  <meta name="theme-color" content="#0a0e18" media="(prefers-color-scheme: dark)" />
+  <meta name="theme-color" content="#f1f5f8" />
   <title>GSSG Manager</title>
   <style>
-    :root { color-scheme: light; --bg: #f5f4f1; --ink: #0d2845; --line: #c9cdd2; }
-    @media (prefers-color-scheme: dark) {
-      :root { color-scheme: dark; --bg: #0a0e18; --ink: #e6e9f2; --line: #384252; }
-    }
+    :root { color-scheme: light; --bg: #f1f5f8; --surface: #fff; --ink: #0d2845; --muted: #55657a; --line: #d8e1e9; --fill: #0d2845; --on-fill: #fff; --soft: #ddeff0; }
+    :root[data-theme="dark"] { color-scheme: dark; --bg: #0a0e18; --surface: #121a29; --ink: #e6e9f2; --muted: #a3afc2; --line: #2a3148; --fill: #8daff1; --on-fill: #0a0e18; --soft: #15373e; }
     * { box-sizing: border-box; }
-    body { margin: 0; min-height: 100dvh; display: grid; place-items: center; background: var(--bg); color: var(--ink); font: 1rem/1.6 system-ui, sans-serif; padding: max(1.5rem, env(safe-area-inset-top)) max(1.5rem, env(safe-area-inset-right)) max(1.5rem, env(safe-area-inset-bottom)) max(1.5rem, env(safe-area-inset-left)); }
-    main { width: 100%; max-width: 28rem; }
-    h1, h2 { font-size: 1.4rem; line-height: 1.4; }
-    section { padding-block: 1rem; }
-    section + section { border-top: 1px solid var(--line); }
-    button { width: 100%; min-height: 44px; border: 1px solid currentColor; border-radius: .5rem; padding: .75rem 1rem; background: transparent; color: inherit; font: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; }
-    button:focus-visible { outline: 2px solid currentColor; outline-offset: 4px; }
+    body { margin: 0; min-height: 100dvh; background: var(--bg); color: var(--ink); font: 1rem/1.6 system-ui, sans-serif; padding: max(1.5rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right)) max(2rem, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left)); }
+    main { width: 100%; max-width: 50rem; margin-inline: auto; }
+    /* One language once the app has saved a choice; both until then. */
+    html[data-lang="en"] [lang="ar"], html[data-lang="ar"] [lang="en"] { display: none; }
+    html:not([data-lang]) section + section { margin-top: 2.5rem; border-top: 1px solid var(--line); padding-top: 2rem; }
+    header { display: flex; align-items: flex-start; gap: 1rem; }
+    .icon { flex: none; display: grid; place-items: center; width: 2.75rem; height: 2.75rem; border-radius: .75rem; background: var(--soft); }
+    h1 { margin: 0; font-size: 1.5rem; line-height: 1.25; }
+    h2 { margin: 2rem 0 .5rem; font-size: 1rem; }
+    p { margin: .5rem 0 0; max-width: 65ch; color: var(--muted); }
+    button { margin-top: 1rem; min-height: 44px; border: 0; border-radius: .5rem; padding: .625rem 1.25rem; background: var(--fill); color: var(--on-fill); font: inherit; font-weight: 600; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+    button:focus-visible, summary:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+    details { border-top: 1px solid var(--line); }
+    summary { min-height: 48px; padding-block: .75rem; font-weight: 500; cursor: pointer; }
+    details p { margin: 0; padding-bottom: 1rem; }
   </style>
 </head>
 <body>
   <main>
-    <p>GSSG Manager</p>
-    <section lang="en">
-      <h1>Unable to connect</h1>
-      <p>Check your connection to the GSSG network, then try again.</p>
+    <section lang="en" dir="ltr">
+      <header>
+        <span class="icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m2 2 20 20"/><path d="M5.8 5.8A7 7 0 0 0 9 19h8.5a4.5 4.5 0 0 0 1.3-.2"/><path d="M21.5 16.5A4.5 4.5 0 0 0 17.5 10h-1.8A7 7 0 0 0 10 5.1"/></svg></span>
+        <div>
+          <h1>Unable to connect</h1>
+          <p>This page opens by itself when your connection returns. If your internet already works, the system may be restarting. Wait a minute, then try again.</p>
+          <button type="button">Try again</button>
+        </div>
+      </header>
+      <h2>Frequently asked questions</h2>
+      <details><summary>How do I check my connection?</summary><p>Open another website. If it does not open, check that Wi-Fi or mobile data is on, then move closer to the router or switch networks.</p></details>
+      <details><summary>Will I lose what I was writing?</summary><p>Anything you already saved is safe. Some forms also keep a draft on this device, so open the same form again and check. Anything else needs to be entered again.</p></details>
+      <details><summary>What if it still does not open?</summary><p>Ask a colleague if it opens for them. If it does not, tell your administrator what time it stopped.</p></details>
     </section>
     <section lang="ar" dir="rtl">
-      <h2>تعذّر الاتصال</h2>
-      <p>تحقّق من اتصالك بشبكة GSSG، ثم حاول مرة أخرى.</p>
+      <header>
+        <span class="icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m2 2 20 20"/><path d="M5.8 5.8A7 7 0 0 0 9 19h8.5a4.5 4.5 0 0 0 1.3-.2"/><path d="M21.5 16.5A4.5 4.5 0 0 0 17.5 10h-1.8A7 7 0 0 0 10 5.1"/></svg></span>
+        <div>
+          <h1>تعذّر الاتصال</h1>
+          <p>ستُفتح هذه الصفحة تلقائيًا عند عودة الاتصال. إذا كان الإنترنت يعمل لديك، فربما يُعاد تشغيل النظام. انتظر دقيقة ثم حاول مرة أخرى.</p>
+          <button type="button">حاول مرة أخرى</button>
+        </div>
+      </header>
+      <h2>الأسئلة الشائعة</h2>
+      <details><summary>كيف أتحقق من الاتصال؟</summary><p>افتح موقعًا آخر. إذا لم يفتح، فتأكد من تشغيل الواي فاي أو بيانات الهاتف، ثم اقترب من جهاز الشبكة أو استخدم شبكة أخرى.</p></details>
+      <details><summary>هل سأفقد ما كنت أكتبه؟</summary><p>كل ما حفظته سابقًا آمن. وبعض النماذج تحتفظ أيضًا بمسودة على هذا الجهاز، فافتح النموذج نفسه وتحقق. وما عدا ذلك يلزم إدخاله من جديد.</p></details>
+      <details><summary>ماذا أفعل إذا لم تفتح الصفحة؟</summary><p>اسأل زميلًا إن كانت تفتح لديه. إذا لم تفتح، فأخبر المسؤول بالوقت الذي توقفت فيه.</p></details>
     </section>
-    <button type="button" onclick="window.location.reload()"><span lang="en">Try again</span> · <span lang="ar" dir="rtl">حاول مرة أخرى</span></button>
   </main>
+  <script>
+    var root = document.documentElement
+    try {
+      var lang = (localStorage.getItem('gssg.lang') || '').slice(0, 2)
+      if (lang === 'en' || lang === 'ar') { root.dataset.lang = root.lang = lang; root.dir = lang === 'ar' ? 'rtl' : 'ltr' }
+      if (localStorage.getItem('gssg.theme') === 'dark') {
+        root.dataset.theme = 'dark'
+        document.querySelector('meta[name=theme-color]').content = '#0a0e18'
+      }
+    } catch (e) { /* storage blocked: both languages, light */ }
+    document.querySelectorAll('button').forEach(function (button) { button.onclick = function () { location.reload() } })
+    addEventListener('online', function () { location.reload() })
+  </script>
 </body>
 </html>

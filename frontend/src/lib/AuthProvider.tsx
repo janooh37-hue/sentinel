@@ -72,7 +72,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }): React
     return () => window.removeEventListener('storage', askAgain)
   }, [queryClient, refetchMe])
 
-  const status: AuthStatus = query.isPending ? 'loading' : query.data ? 'authed' : 'anon'
+  const status: AuthStatus = query.isPending ? 'loading' : query.data ? 'authed'
+    : query.data === undefined ? 'unknown' : 'anon'
   const user = query.data ?? null
 
   const login = useCallback(

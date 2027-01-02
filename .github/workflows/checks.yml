@@ -222,8 +222,7 @@ jobs:
         if: steps.plan.outputs.frontend == 'true'
         run: pnpm test --shard=${{ matrix.shard }}/${{ strategy.job-total }} --maxWorkers=4
 
-  # Pages in Chromium against a mocked API. Only specs that pass belong here: the others in
-  # frontend/e2e have stale mocks or need a seeded preview server.
+  # Pages in Chromium against a mocked API.
   e2e-pages:
     needs: scope
     if: needs.scope.outputs.frontend == 'true'
@@ -249,9 +248,7 @@ jobs:
           key: playwright-pages-${{ runner.os }}-${{ hashFiles('frontend/pnpm-lock.yaml') }}
       - run: pnpm exec playwright install --with-deps --only-shell chromium
       - name: Page tests
-        run: >-
-          pnpm exec playwright test --fully-parallel --workers=4
-          attendance-print employee-pdf-filing permits-print record-page-v2 refresh signature-placement
+        run: pnpm exec playwright test --fully-parallel --workers=4
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
@@ -259,21 +256,23 @@ jobs:
           path: frontend/test-results
           retention-days: 7
 
-  # The required context for both suites. The page tests may be skipped only when the
-  # scope job ran and found no frontend change.
+  # The required context for the three suites. A browser suite may be skipped only when the
+  # scope job ran and found nothing for it.
   frontend-tests:
     if: always()
-    needs: [scope, frontend-tests-shard, e2e-pages]
+    needs: [scope, frontend-tests-shard, e2e-pages, e2e-smoke]
     runs-on: ubuntu-latest
     steps:
       - name: Require every shard
         run: test "${{ needs.frontend-tests-shard.result }}" = success
       - name: Require the page tests
         run: test "${{ needs.scope.outputs.frontend }}:${{ needs.e2e-pages.result }}" = true:success || test "${{ needs.scope.outputs.frontend }}:${{ needs.e2e-pages.result }}" = false:skipped
+      - name: Require the real-API tests
+        run: test "${{ needs.scope.outputs.browser }}:${{ needs.e2e-smoke.result }}" = true:success || test "${{ needs.scope.outputs.browser }}:${{ needs.e2e-smoke.result }}" = false:skipped
 
-  # The journey that runs against a real backend: a production build in Chromium and WebKit,
-  # in front of FastAPI on an empty database with synthetic people. Not a required PR context,
-  # but a failure fails the canonical push run.
+  # The specs that run against a real backend: a production build in front of FastAPI on a
+  # fresh database with synthetic people. The journey runs in Chromium and WebKit, attendance
+  # and permissions in Chromium.
   e2e-smoke:
     needs: scope
     if: needs.scope.outputs.browser == 'true'
@@ -308,7 +307,7 @@ jobs:
           key: playwright-${{ runner.os }}-${{ hashFiles('frontend/pnpm-lock.yaml') }}
       # Downloads only what the cache lacks; the system libraries are installed every time.
       - run: pnpm exec playwright install --with-deps --only-shell chromium webkit
-      - name: Real-API journey
+      - name: Real-API tests
         env:
           E2E_REAL_API: "1"
         run: pnpm exec playwright test

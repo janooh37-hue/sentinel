@@ -14,10 +14,11 @@ import { NavDrawer } from '@/components/shell/NavDrawer'
 import { RequireAnyCapability, RequireCapability } from '@/components/shell/RequireCapability'
 import { TopNav } from '@/components/shell/TopNav'
 import { ErrorBoundary } from '@/components/ui/error-boundary'
+import { NotFoundPage } from '@/pages/NotFoundPage'
+import { PageError, SessionError } from '@/pages/PageError'
 import { ShortcutsHelpDialog } from '@/components/ui/shortcuts-help'
 import { EmployeeLookupPage } from '@/pages/employees/EmployeeLookupPage'
 import { LoginPage } from '@/pages/auth/LoginPage'
-import { NotFoundPage } from '@/pages/NotFoundPage'
 import { MigrationGate } from '@/pages/system/MigrationWizard'
 import { RecordDeleteProvider } from '@/pages/books/RecordDeleteProvider'
 import { ARMORY_PATH } from '@/pages/assets/armory/armoryUrl'
@@ -291,7 +292,7 @@ export function AssetsRedirect(): React.JSX.Element {
   const { has, isLoading } = useCapabilities()
   if (isLoading) return <PageSuspenseFallback />
 
-  // Keep Store's existing denial/request flow when no section is viewable.
+  // Store's route shows the unavailable page when no section is viewable.
   const destination = has('store.view') ? '/holdings/store'
     : has('uniform.view') ? '/holdings/uniform'
     : has(ARMORY_VIEW_CAP) ? ARMORY_PATH
@@ -320,7 +321,7 @@ function PaletteShortcut({ onSearch }: { onSearch?: () => void }): null {
 
 function Shell(): React.JSX.Element {
   const { t } = useTranslation()
-  const { status, logout, user } = useAuth()
+  const { status, logout, user, refetch } = useAuth()
   const dismissIconNotice = useHomeScreenIconNotice()
   const lockTimeoutMs = (user?.idle_lock_seconds ?? DEFAULT_IDLE_LOCK_SECONDS) * 1000
   const { locked, lock, unlock } = useLockState(status === 'authed', lockTimeoutMs)
@@ -332,7 +333,7 @@ function Shell(): React.JSX.Element {
   const menuButtonRef = useRef<HTMLButtonElement>(null)
   const role = scopedRoleOf(user)
   const scoped = role !== null
-  const { capabilities, has, isLoading: capabilitiesLoading } = useCapabilities()
+  const { capabilities, has, isLoading: capabilitiesLoading, retry: retryCapabilities } = useCapabilities()
   const normalizedPath = location.pathname.replace(/\/+$/, '') || '/'
   const waitingForScopedCapabilities = role === 'fleet_reporter' && capabilitiesLoading
   const routeAllowed = role === null || scopedRouteAllowed(role, normalizedPath, has)
@@ -379,6 +380,7 @@ function Shell(): React.JSX.Element {
       </div>
     )
   }
+  if (status === 'unknown') return <SessionError retry={() => void refetch()} />
   if (status === 'anon') {
     return (
       <>
@@ -432,8 +434,11 @@ function Shell(): React.JSX.Element {
                 (reduced-motion guarded in index.css). /services/* shares one key
                 so the catalog stays mounted under its forms. */}
             <main id="main-content" tabIndex={-1} key={normalizedPath.startsWith('/services/') ? '/services' : location.pathname} className="anim-fade-up flex flex-1 overflow-hidden pb-[var(--mobile-dock-clearance)]">
+            {/* Inside the shell, so a page that fails leaves the menu working. Another account
+                signing in clears it too: a report may hold what the first one typed. */}
+            <ErrorBoundary inShell resetKey={`${user?.id}:${location.pathname}`}>
             {waitingForScopedCapabilities ? <PageSuspenseFallback /> : !routeAllowed ? (
-              <Navigate to="/" replace />
+              retryCapabilities ? <PageError error={null} retry={retryCapabilities} /> : <NotFoundPage />
             ) : (
               <Routes>
               <Route path="/" element={<DashboardRoute />} />
@@ -928,6 +933,7 @@ function Shell(): React.JSX.Element {
               <Route path="*" element={<NotFoundPage />} />
               </Routes>
             )}
+            </ErrorBoundary>
             </main>
           </Suspense>
         </div>

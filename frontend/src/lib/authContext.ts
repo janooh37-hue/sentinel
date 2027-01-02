@@ -9,7 +9,8 @@ import { createContext, useContext } from 'react'
 
 import type { SessionUser } from '@/lib/api'
 
-export type AuthStatus = 'loading' | 'authed' | 'anon'
+/** `unknown`: the first answer never came, so nobody can say whether they are signed in. */
+export type AuthStatus = 'loading' | 'authed' | 'anon' | 'unknown'
 export const AUTH_KEY = ['auth-me'] as const
 
 export interface AuthContextValue {

@@ -174,6 +174,8 @@ describe('ApplicationPage service permissions', () => {
       'documents.generate',
       'books.view',
       'books.service.General Book',
+      'books.create',
+      'books.edit',
       'books.service.Demo companion',
     ])
     renderPage()
@@ -222,8 +224,13 @@ describe('ApplicationPage service permissions', () => {
       'documents.generate',
       'books.view',
       'books.service.General Book',
+      'books.create',
+      'books.edit',
     ])
     renderPage('/services/demo_companion')
+    expect(await screen.findByRole('heading', { level: 1, name: i18n.t('notFound.title') })).toBeVisible()
+    cleanup()
+    renderPage()
 
     expect(await screen.findByText('Administration')).toBeVisible()
     expect(screen.queryByText('Other')).not.toBeInTheDocument()
@@ -285,6 +292,8 @@ describe('ApplicationPage service permissions', () => {
       'documents.generate',
       'books.view',
       'books.service.General Book',
+      'books.create',
+      'books.edit',
     ])
     renderPage()
 
@@ -297,6 +306,8 @@ describe('ApplicationPage service permissions', () => {
       'documents.generate',
       'books.view',
       'books.service.General Book',
+      'books.create',
+      'books.edit',
       'documents.duty_transfer',
       'leaves.view',
       'leaves.create',
@@ -324,9 +335,15 @@ describe('ApplicationPage service permissions', () => {
     ['documents.generate', ['books.view', 'books.service.General Book']],
     ['books.view', ['documents.generate', 'books.service.General Book']],
     ['service access', ['documents.generate', 'books.view']],
-  ])('does not show or deep-link a service missing %s', async (_missing, allowed) => {
-    capabilityState.allowed = new Set([...allowed, 'training.view'])
+  ])('does not show or deep-link a service missing %s', async (missing, allowed) => {
+    capabilityState.allowed = new Set([...allowed, 'books.create', 'books.edit', 'training.view'])
     renderPage('/services/general_book')
+    // Without the first two, `App.tsx` closes the route before this page.
+    if (missing === 'service access') expect(await screen.findByRole('heading', { level: 1, name: i18n.t('notFound.title') })).toBeVisible()
+    else await screen.findByRole('heading', { level: 1 })
+    expect(screen.queryByText('subject')).not.toBeInTheDocument()
+    cleanup()
+    renderPage()
 
     expect(await screen.findByText('Leave & Attendance')).toBeVisible()
     expect(screen.queryByText('Administration')).not.toBeInTheDocument()
@@ -335,6 +352,26 @@ describe('ApplicationPage service permissions', () => {
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'word letter' } })
     expect(await screen.findByText('No services match your search.')).toBeVisible()
     expect(screen.queryByText('General Book')).not.toBeInTheDocument()
+  })
+
+  it.each([
+    [['books.create', 'books.author'], '/services/general_book', true],
+    // An administrator denied books.author, so the server does not list it.
+    [['books.create'], '/services/general_book', false],
+    [[], '/services/general_book', false],
+    [['books.edit'], '/services/general_book', false],
+    [['books.edit'], '/services/general_book?revise=5', true],
+    [['books.edit', 'books.templates'], '/services/general_book', true],
+  ] as const)('with %j opens %s: %s', async (extra, path, opens) => {
+    capabilityState.allowed = new Set(['documents.generate', 'books.view', 'books.service.General Book', ...extra])
+    renderPage(path)
+    const closed = { level: 1, name: i18n.t('notFound.title') }
+    if (opens) {
+      await waitFor(() => expect(api.getTemplateFields).toHaveBeenCalled())
+      expect(screen.queryByRole('heading', closed)).not.toBeInTheDocument()
+    } else {
+      expect(await screen.findByRole('heading', closed)).toBeVisible()
+    }
   })
 
   it('shows the fleet reporter only the Report tile on desktop', () => {

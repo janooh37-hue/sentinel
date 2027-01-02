@@ -639,11 +639,11 @@ describe('BookRecordPage — URL-backed actions', () => {
 })
 
 describe('BookRecordPage — missing record', () => {
-  it('shows Not found in place for a record the API reports missing', async () => {
-    vi.mocked(api.getBook).mockRejectedValue(new ApiError(404, 'BOOK_NOT_FOUND', 'Book not found'))
+  it.each([[404, 'BOOK_NOT_FOUND'], [403, 'FORBIDDEN']] as const)('shows the unavailable page in place when the API answers %i', async (status, code) => {
+    vi.mocked(api.getBook).mockRejectedValue(new ApiError(status, code, 'refused'))
     renderOverlayRecord('/books/99999999')
 
-    expect(await screen.findByRole('link', { name: i18n.t('nav.dashboard') })).toHaveAttribute('href', '/')
+    expect(await screen.findByRole('link', { name: i18n.t('helpPage.home') })).toHaveAttribute('href', '/')
     expect(screen.getByRole('heading', { level: 1, name: i18n.t('notFound.title') })).toBeVisible()
     expect(screen.getByTestId('location')).toHaveTextContent(/^\/books\/99999999$/)
   })

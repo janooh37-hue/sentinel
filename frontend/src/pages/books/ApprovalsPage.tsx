@@ -27,6 +27,9 @@ import { ChevronLeft, ChevronRight, FileText, Inbox, PenLine } from 'lucide-reac
 import { RefreshButton } from '@/components/refresh/RefreshButton'
 import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
+import { PageError } from '@/pages/PageError'
+import { nothingToShow } from '@/lib/keptRead'
+import { DashboardAlert } from '@/components/dashboard/DashboardAlert'
 import { SkeletonRow } from '@/components/ui/skeleton'
 import { api } from '@/lib/api'
 import type { ApprovalLogItem } from '@/lib/api'
@@ -348,24 +351,17 @@ export function ApprovalsPage(): React.JSX.Element {
     )
   }
 
-  if (summaryQuery.isError || !summary) {
-    return (
-      <div className="flex h-full w-full flex-col overflow-y-auto px-3 pb-6 pt-3 sm:px-6 sm:pt-5">
-        <div className="rounded-2xl border border-hairline bg-surface py-12">
-          <EmptyState
-            icon={Inbox}
-            message={t('books.approvals.loadError')}
-            actionLabel={t('common.retry')}
-            onAction={() => void summaryQuery.refetch()}
-          />
-        </div>
-      </div>
-    )
+  if (nothingToShow(summaryQuery) || !summary) {
+    return <PageError error={summaryQuery.error} retry={summaryQuery.refetch} />
   }
+
+  const refreshFailed = summaryQuery.isError &&
+    <DashboardAlert className="mb-3 shrink-0" message={t('common.refreshFailed')} onRetry={summaryQuery.refetch} />
 
   if (!context) {
     return (
       <div className="flex h-full w-full flex-col overflow-y-auto px-3 pb-6 pt-3 sm:px-6 sm:pt-5">
+        {refreshFailed}
         <header className="mb-2.5 flex shrink-0 items-center justify-between gap-3 sm:mb-3 sm:items-end sm:gap-4">
           <h1 className="text-[1.25em] font-bold tracking-tight text-foreground sm:text-[1.45em]">
             {t('books.approvals.title')}
@@ -397,6 +393,7 @@ export function ApprovalsPage(): React.JSX.Element {
 
   return (
     <div className="flex h-full w-full flex-col overflow-y-auto px-3 pb-6 pt-3 sm:px-6 sm:pt-5">
+      {refreshFailed}
       <header className="mb-2.5 flex shrink-0 items-center justify-between gap-3 sm:mb-3 sm:items-end sm:gap-4">
         <div className="min-w-0">
           <h1 className="text-[1.25em] font-bold tracking-tight text-foreground sm:text-[1.45em]">{heading}</h1>

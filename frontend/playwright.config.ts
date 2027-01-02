@@ -7,14 +7,17 @@ import { defineConfig, devices } from '@playwright/test'
  *     The specs that mock the API, in Chromium, against `vite dev` (port 5173).
  *
  *   E2E_REAL_API=1 pnpm -C frontend exec playwright test
- *     The real-API journey, in Chromium and WebKit: a production build served by `vite preview`,
- *     in front of a real backend on a fresh temporary database (scripts/seed_e2e_db.py).
+ *     The real-API specs: the journey in Chromium and WebKit, attendance and permissions in
+ *     Chromium. A production build served by `vite preview`, in front of a real backend on a
+ *     fresh temporary database (scripts/seed_e2e_db.py).
  *     E2E_PYTHON names the interpreter that has requirements.txt installed (default `python`);
  *     E2E_WEB_PORT and E2E_API_PORT move the two servers.
  */
 const CI = !!process.env['CI']
 const REAL_API = !!process.env['E2E_REAL_API']
 const JOURNEY = 'real-api-journey.spec.ts'
+const SEEDED = ['attendance.spec.ts', 'attendance-corrections.spec.ts', 'attendance-shots.spec.ts', 'capability-catalog.spec.ts']
+  .map((file) => `**/${file}`)
 
 const webPort = process.env['E2E_WEB_PORT'] ?? '5273'
 const apiPort = process.env['E2E_API_PORT'] ?? '8877'
@@ -38,7 +41,7 @@ export default defineConfig({
 
   projects: REAL_API
     ? [
-        { name: 'chromium', testMatch: JOURNEY, use: { ...devices['Desktop Chrome'] } },
+        { name: 'chromium', testMatch: [JOURNEY, ...SEEDED], use: { ...devices['Desktop Chrome'] } },
         {
           name: 'webkit',
           testMatch: JOURNEY,
@@ -48,11 +51,11 @@ export default defineConfig({
           use: { ...devices['Desktop Safari'], serviceWorkers: 'block' as const },
         },
       ]
-    : [{ name: 'chromium', testIgnore: JOURNEY, use: { ...devices['Desktop Chrome'] } }],
+    : [{ name: 'chromium', testIgnore: [JOURNEY, ...SEEDED], use: { ...devices['Desktop Chrome'] } }],
 
   webServer: REAL_API
     ? [
-        // Never reused: the journey signs in, so it must only ever reach the servers it started.
+        // Never reused: these specs sign in, so they must only ever reach the servers they started.
         {
           command: `"${process.env['E2E_PYTHON'] ?? 'python'}" ../scripts/seed_e2e_db.py --port ${apiPort}`,
           url: `${apiUrl}/api/v1/system/health`,

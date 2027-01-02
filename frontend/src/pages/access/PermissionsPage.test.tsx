@@ -134,6 +134,10 @@ function permissionFixture(over: Partial<UserPermissionRead> = {}): UserPermissi
   }
 }
 
+/** Someone who may start papers, so the preview offers General Book. */
+const creatorFixture = (): UserPermissionRead =>
+  permissionFixture({ effective: [...permissionFixture().effective, 'books.create'], overrides: { 'books.create': 'grant' } })
+
 const pendingRequest: PermissionRequestRead = {
   id: 90,
   user_id: operator.id,
@@ -451,9 +455,10 @@ describe('PermissionsPage', () => {
 
   it('rolls back a failed save and blocks other changes until it settles', async () => {
     const deferred = createDeferred<UserPermissionRead>()
-    renderPage(permissionFixture(), { requests: [] })
+    renderPage(creatorFixture(), { requests: [] })
     vi.mocked(api.setUserPermissionsBulk).mockReturnValue(deferred.promise)
     const mirror = await openDesktopPreview()
+    expect(within(mirror).getAllByText('General Book').length).toBeGreaterThan(0)
     const group = await openGroup('General Book & Reports')
     const only = choice(group, 'General Book', 'See only')
     await userEvent.click(only)
@@ -485,6 +490,28 @@ describe('PermissionsPage', () => {
     const group = await openGroup('Vehicles')
     expect(choice(group, 'Vehicle Fines', 'See only')).toBeChecked()
     expect(within(group).queryByRole('switch', { name: 'Manage vehicles' })).not.toBeInTheDocument()
+  })
+
+  it('shows that creating records brings editing own papers, and switches it off by denying it', async () => {
+    const creator = creatorFixture()
+    renderPage(creator, {
+      requests: [],
+      capabilities: [
+        ...capabilities,
+        catalogEntry('books.create', 'books', 'Create records', 'Start new records.'),
+        catalogEntry('books.author', 'books', 'Edit own papers', 'Only the papers the person created.'),
+      ],
+    })
+    const group = await openGroup('General Book & Reports')
+    const own = within(group).getByRole('switch', { name: 'Edit own papers' })
+    expect(own).toBeChecked()
+    vi.mocked(api.setUserPermissionsBulk).mockResolvedValueOnce({ ...creator, overrides: { ...creator.overrides, 'books.author': 'deny' } })
+    await userEvent.click(own)
+    await waitFor(() => expect(saved()).toEqual([[operator.id, [{ capability: 'books.author', effect: 'deny' }]]]))
+    await waitFor(() => expect(own).not.toBeChecked())
+    await waitFor(() => expect(own).toHaveAttribute('aria-disabled', 'false'))
+    await userEvent.click(own)
+    await waitFor(() => expect(saved()[1]).toEqual([operator.id, [{ capability: 'books.author', effect: null }]]))
   })
 
   it('resets a service to the role', async () => {
@@ -531,7 +558,7 @@ describe('PermissionsPage', () => {
     ['accounts', ['auth-users'], () => vi.mocked(api.listAuthUsers)],
     ['permissions', ['user-permissions'], () => vi.mocked(api.getUserPermissions)],
     ['permission catalog', ['capability-catalog'], () => vi.mocked(api.listCapabilities)],
-  ] as const)('when the %s cannot be refreshed', (_name, queryKey, read) => {
+  ] as const)('when the %s cannot be refreshed', (source, queryKey, read) => {
     const places = () => screen.findByRole('region', { name: 'Employees this person can choose' })
     const limited = 'Only employees from chosen places of work'
 
@@ -555,7 +582,7 @@ describe('PermissionsPage', () => {
       expect(organization).toBeInTheDocument()
 
       await refresh(403)
-      expect(await screen.findByText("Couldn't load permissions.")).toBeVisible()
+      expect(await screen.findByText(source === 'accounts' ? i18n.t('notFound.title') : "Couldn't load permissions.")).toBeVisible()
       expect(screen.queryByRole('radio', { name: limited })).not.toBeInTheDocument()
       await refresh(503)
       expect(screen.queryByRole('radio', { name: limited })).not.toBeInTheDocument()
@@ -660,7 +687,7 @@ describe('PermissionsPage', () => {
       editor.read().mockRejectedValue(new ApiError(503, 'x', 'x'))
       await userEvent.click(screen.getByRole('button', { name: editor.button }))
       await waitFor(() => expect(screen.queryByRole('button', { name: editor.button })).not.toBeInTheDocument())
-      expect(await screen.findByText(kind === 'places' ? "Couldn't load permissions." : i18n.t('access.permissions.scope.loadError'))).toBeVisible()
+      expect(await screen.findByText(kind === 'places' ? i18n.t('pageError.title') : i18n.t('access.permissions.scope.loadError'))).toBeVisible()
       expect(client.getQueriesData({ queryKey: editor.key }).every(([, data]) => data === undefined)).toBe(true)
 
       editor.serve(false)
@@ -765,7 +792,7 @@ describe('PermissionsPage', () => {
     unmount()
     fail(503)
     render(tree())
-    expect(await screen.findByText("Couldn't load permissions.")).toBeVisible()
+    expect(await screen.findByRole('heading', { level: 1, name: i18n.t('pageError.title') })).toBeVisible()
     expect(screen.queryByText('Mariam Hassan')).not.toBeInTheDocument()
   })
 
@@ -828,7 +855,7 @@ describe('PermissionsPage', () => {
 
   it('distinguishes user-query failure from a genuinely empty roster', async () => {
     const failed = renderPage(permissionFixture(), { usersError: new Error('offline') })
-    expect(await screen.findByText("Couldn't load permissions.")).toBeVisible()
+    expect(await screen.findByRole('heading', { level: 1, name: i18n.t('pageError.title') })).toBeVisible()
     expect(screen.queryByText('No users to manage yet.')).not.toBeInTheDocument()
     failed.unmount()
 
@@ -935,7 +962,7 @@ describe('PermissionsPage', () => {
   })
 
   it('keeps the desktop mirror unmounted until the workspace preview strip is opened', async () => {
-    renderPage()
+    renderPage(creatorFixture())
 
     await screen.findByRole('region', { name: 'Permissions by service' })
     expect(screen.queryByTestId('mirror-device')).not.toBeInTheDocument()

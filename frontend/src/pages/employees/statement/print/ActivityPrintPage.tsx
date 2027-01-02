@@ -30,6 +30,9 @@ import {
   type ActivitySection,
 } from '../statementModel'
 import { ActivityPaper } from './ActivityPaper'
+import { NotFoundPage } from '@/pages/NotFoundPage'
+import { PageError } from '@/pages/PageError'
+import { nothingToShow } from '@/lib/keptRead'
 import { PrintSetupShell, SetupNotice } from './PrintSetupShell'
 import { activitySearch, parseActivitySettings, type ActivitySettings } from './printSettings'
 import { DateField, DateFields, LanguageAndPaper, OptionRow, SetupFieldset } from './SetupControls'
@@ -98,6 +101,9 @@ export function ActivityPrintPage(): React.JSX.Element {
   const issue = usePaperIssue(flow.issued, settings.lang)
   const paperT = i18n.getFixedT(settings.lang)
   usePrintFilename(`${paperT('statementPrint.paper.activityTitle')} ${id} ${settings.to}`)
+
+  if (statement.unavailable) return <NotFoundPage />
+  if (nothingToShow(employee)) return <PageError error={employee.error} retry={employee.refetch} />
 
   const range = (from: string | null, to: string, lang: string): string =>
     formatStatementRange(from, to, lang, i18n.getFixedT(lang)('statementPrint.recordStart'))
@@ -211,10 +217,17 @@ export function ActivityPrintPage(): React.JSX.Element {
             </Button>
           }
         >
-          {statement.unavailable ? t('common.forbidden') : t('statementPrint.loadFailed')}
+          {t('statementPrint.loadFailed')}
         </SetupNotice>
       )}
-      {employee.isError && <SetupNotice tone="error">{t('statementPrint.employeeFailed')}</SetupNotice>}
+      {employee.isError && (
+        <SetupNotice
+          tone="error"
+          action={<Button variant="secondary" size="xs" onClick={() => void employee.refetch()}>{t('statementPrint.retry')}</Button>}
+        >
+          {t('statementPrint.employeeFailed')}
+        </SetupNotice>
+      )}
       <FormPapersNotice />
     </>
   )

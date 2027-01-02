@@ -84,18 +84,28 @@ const KEPT: readonly { matches: (key: QueryKey) => boolean; keep: Keep }[] = [
 
 const keptRule = (key: QueryKey): (typeof KEPT)[number] | undefined => KEPT.find((rule) => rule.matches(key))
 
+/** What a whole page is about. Several screens read these, so the rule is here and not on
+ *  each read: refused or gone, they drop like a result marked `dropOnRefusal`. */
+const PAGE_DATA: ReadonlySet<unknown> = new Set([
+  'employee-detail', 'ledger-entry', 'signature-editor', 'signature-history', 'training',
+  'vehicle', 'vehicle-accidents', 'vehicle-sites', 'word-session', 'word-template-session',
+])
+const isPageData = ([root, kind, ...rest]: QueryKey): boolean => PAGE_DATA.has(root) ||
+  (root === 'books' && (kind === 'detail' || (typeof kind === 'number' && rest.length === 0))) ||
+  (root === 'store' && kind === 'counts') || (root === 'feedback' && kind === 'mine')
+
 const organizationDay = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dubai' })
 
 /**
- * The app's query cache. It drops a kept result, or one marked `dropOnRefusal`,
+ * The app's query cache. It drops a kept result, page data, or one marked `dropOnRefusal`,
  * the moment the server refuses it, on every device, so that a later failure of
- * another kind cannot bring it back on screen. A marked result also goes when the
- * server says that it no longer exists.
+ * another kind cannot bring it back on screen. Page data and a marked result also go
+ * when the server says that it no longer exists.
  */
 export function createQueryCache(): QueryCache {
   const cache = new QueryCache({
     onError: (error, query) => {
-      const refused = query.meta?.dropOnRefusal ? lostAccess(error) : isRefusal(error) && keptRule(query.queryKey)
+      const refused = query.meta?.dropOnRefusal || isPageData(query.queryKey) ? lostAccess(error) : isRefusal(error) && keptRule(query.queryKey)
       if (!refused) return
       query.setState({ data: undefined, dataUpdatedAt: 0 })
       if (query.queryKey[0] !== 'expiry') return

@@ -12,13 +12,14 @@ import { canOpenPapers } from '@/lib/paperAccess'
 import { scopedRoleOf } from '@/lib/scopedRole'
 import { useCapabilities } from '@/lib/useCapabilities'
 
-import { faqWords, normalizeFaq, suggestAnswers } from './faqAssistant'
+import { faqWords, normalizeFaq, suggestAnswers, type Topic } from './faqAssistant'
 
-const topics = ['records', 'send', 'lock', 'alerts', 'images', 'reply', 'reopen'] as const
+const topics: readonly Topic[] = ['records', 'send', 'lock', 'alerts', 'images', 'reply', 'reopen', 'page', 'work', 'load', 'unsaved']
+const NO_TOPICS: readonly Topic[] = []
 
 interface Article {
   key: string
-  topic?: typeof topics[number]
+  topic?: Topic
   label?: string
   question: string
   alternate?: string
@@ -26,9 +27,11 @@ interface Article {
   index: string
 }
 
-export function FeedbackFaq({ search, onSearch }: {
+export function FeedbackFaq({ search, onSearch, lead = NO_TOPICS }: {
   search: string
   onSearch: (value: string) => void
+  /** Topics listed before everything else. Pass a stable array. */
+  lead?: readonly Topic[]
 }): React.JSX.Element {
   const { t, i18n } = useTranslation()
   const ar = i18n.language.startsWith('ar')
@@ -65,8 +68,9 @@ export function FeedbackFaq({ search, onSearch }: {
       const answer = t(`feedback.faq.${topic}.a`)
       articles.push({ key: topic, topic, question, answer, index: normalizeFaq(`${question} ${answer}`) })
     }
-    return articles
-  }, [ar, published, recordHelp, t])
+    const leads = (article: Article): boolean => article.topic !== undefined && lead.includes(article.topic)
+    return [...articles.filter(leads), ...articles.filter((article) => !leads(article))]
+  }, [ar, lead, published, recordHelp, t])
   const suggestions = assisting ? suggestAnswers(search, entries) : []
   const results = !assisting && words.length
     ? entries.filter(({ index }) => words.every((word) => index.includes(word)))

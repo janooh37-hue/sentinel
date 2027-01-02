@@ -1,181 +1,81 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router-dom'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import type * as ApiModule from '@/lib/api'
-
-const capabilityState = vi.hoisted(() => ({ granted: new Set<string>() }))
-const apiMocks = vi.hoisted(() => ({
-  listCapabilities: vi.fn(),
-  requestPermission: vi.fn(),
+const state = vi.hoisted(() => ({
+  granted: new Set<string>(), scoped: null as string | null, retry: undefined as (() => void) | undefined,
 }))
 
 vi.mock('@/lib/useCapabilities', () => ({
-  useCapabilities: () => ({
-    has: (capability: string) => capabilityState.granted.has(capability),
-    isLoading: false,
-  }),
+  useCapabilities: () => ({ has: (capability: string) => state.granted.has(capability), isLoading: false, retry: state.retry }),
 }))
-
-vi.mock('@/lib/authContext', () => ({
-  useAuth: () => ({ status: 'authed', user: { id: 23 } }),
+vi.mock('@/lib/authContext', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  useAuth: () => ({ status: 'authed', user: { id: 23, scoped_role: state.scoped } }),
 }))
-
-vi.mock('@/lib/api', async (importOriginal) => ({
-  ...(await importOriginal<typeof ApiModule>()),
-  api: apiMocks,
+vi.mock('@/lib/feedback', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  feedbackApi: { solutions: vi.fn().mockResolvedValue([]) },
 }))
 
 import i18n from '@/lib/i18n'
-import type { CapabilityRead } from '@/lib/api'
-import { RequireCapability } from './RequireCapability'
+import { RequireAnyCapability, RequireCapability } from './RequireCapability'
 
-const CATALOG_ENTRY: CapabilityRead = {
-  id: 'books.view',
-  domain: 'books',
-  label_en: 'View records',
-  label_ar: 'عرض السجلات',
-  description_en: 'Read registered records.',
-  description_ar: 'قراءة السجلات المسجلة.',
-  sensitive: false,
-  requestable: true,
-  default_roles: ['operator', 'manager', 'admin'],
-}
-
-function renderGuard(capability: string) {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-  })
+function renderGuard(guard: React.ReactNode) {
   return render(
-    <QueryClientProvider client={client}>
-      <RequireCapability cap={capability}>
-        <div>Protected content</div>
-      </RequireCapability>
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <MemoryRouter initialEntries={['/vehicles']}>{guard}</MemoryRouter>
     </QueryClientProvider>,
   )
 }
 
 beforeEach(async () => {
-  vi.clearAllMocks()
-  capabilityState.granted.clear()
-  apiMocks.listCapabilities.mockResolvedValue([CATALOG_ENTRY])
-  apiMocks.requestPermission.mockResolvedValue({})
+  state.granted = new Set()
+  state.scoped = null
+  state.retry = undefined
   await i18n.changeLanguage('en')
 })
-
 afterEach(cleanup)
 
-describe('RequireCapability non-requestable permissions', () => {
-  it('renders authorized content immediately without waiting for the catalog', () => {
-    capabilityState.granted.add('books.view')
-    apiMocks.listCapabilities.mockImplementationOnce(() => new Promise(() => {}))
-
-    renderGuard('books.view')
-
+describe('RequireCapability', () => {
+  it('renders the page for someone who holds the capability', () => {
+    state.granted.add('vehicles.view')
+    renderGuard(<RequireCapability cap="vehicles.view"><div>Protected content</div></RequireCapability>)
     expect(screen.getByText('Protected content')).toBeVisible()
-    expect(screen.queryByRole('button', { name: 'Request access' })).not.toBeInTheDocument()
   })
 
-  it('submits the exact capability for a known requestable route denial', async () => {
-    renderGuard('books.view')
+  it('offers only the pages the account can open, and no request action', async () => {
+    state.granted = new Set(['employees.view', 'leaves.view'])
+    renderGuard(<RequireCapability cap="vehicles.view"><div>Protected content</div></RequireCapability>)
 
-    const trigger = await screen.findByRole('button', { name: 'Request access' })
-    fireEvent.click(trigger)
-    fireEvent.click(await screen.findByRole('button', { name: 'Request' }))
-
-    await waitFor(() => {
-      expect(apiMocks.requestPermission).toHaveBeenCalledOnce()
-      expect(apiMocks.requestPermission).toHaveBeenCalledWith('books.view')
-      expect(trigger).toHaveFocus()
-    })
+    expect(await screen.findByRole('heading', { level: 1, name: "This page isn't available" })).toBeVisible()
+    expect(screen.queryByText('Protected content')).not.toBeInTheDocument()
+    const pages = within(screen.getByRole('navigation', { name: 'Your pages' })).getAllByRole('link')
+    expect(pages.map((link) => link.getAttribute('href'))).toEqual(['/employees', '/leaves'])
+    expect(screen.queryByRole('button', { name: /request/i })).not.toBeInTheDocument()
   })
 
-  it('returns focus to Request access when Escape closes the trapped dialog', async () => {
-    const user = userEvent.setup()
-    renderGuard('books.view')
-    const trigger = await screen.findByRole('button', { name: 'Request access' })
-
-    await user.click(trigger)
-    const request = await screen.findByRole('button', { name: 'Request' })
-    const close = screen.getByRole('button', { name: 'Close' })
-    expect(request).toHaveFocus()
-
-    await user.tab()
-    expect(close).toHaveFocus()
-    await user.tab()
-    expect(request).toHaveFocus()
-
-    await user.keyboard('{Escape}')
-    await waitFor(() => expect(trigger).toHaveFocus())
+  it('asks to try again, instead of calling the page unavailable, when the permissions never arrived', async () => {
+    state.retry = vi.fn()
+    renderGuard(<RequireCapability cap="vehicles.view"><div>Protected content</div></RequireCapability>)
+    expect(await screen.findByRole('heading', { level: 1, name: "This page couldn't load" })).toBeVisible()
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(state.retry).toHaveBeenCalledOnce()
   })
 
-  it('shows the route denial without a request control while the catalog is loading', () => {
-    apiMocks.listCapabilities.mockImplementationOnce(() => new Promise(() => {}))
-
-    renderGuard('books.view')
-
-    expect(screen.getByText("You don't have access to this page")).toBeVisible()
-    expect(screen.queryByRole('button', { name: 'Request access' })).not.toBeInTheDocument()
+  it('answers the likely questions first', async () => {
+    renderGuard(<RequireAnyCapability caps={['books.edit', 'books.author']}><div>Protected content</div></RequireAnyCapability>)
+    const faq = await screen.findByRole('region', { name: 'Frequently asked questions' })
+    expect(within(faq).getAllByRole('group')[0]).toHaveTextContent('Why isn’t a page available?')
   })
 
-  it('shows the route denial without a request control when the catalog fails', async () => {
-    apiMocks.listCapabilities.mockRejectedValueOnce(new Error('offline'))
-
-    renderGuard('books.view')
-
-    expect(await screen.findByText("You don't have access to this page")).toBeVisible()
-    await waitFor(() => expect(apiMocks.listCapabilities).toHaveBeenCalledOnce())
-    expect(screen.queryByRole('button', { name: 'Request access' })).not.toBeInTheDocument()
-  })
-
-  it('shows the route denial without a request control for an unknown capability', async () => {
-    apiMocks.listCapabilities.mockResolvedValueOnce([])
-
-    renderGuard('books.view')
-
-    expect(await screen.findByText("You don't have access to this page")).toBeVisible()
-    await waitFor(() => expect(apiMocks.listCapabilities).toHaveBeenCalledOnce())
-    expect(screen.queryByRole('button', { name: 'Request access' })).not.toBeInTheDocument()
-  })
-
-  it.each(['users.manage', 'system.admin'])(
-    'explains that %s is administrator-managed without offering a request',
-    async (capability) => {
-      apiMocks.listCapabilities.mockResolvedValueOnce([
-        { ...CATALOG_ENTRY, id: capability, sensitive: true, requestable: false },
-      ])
-      renderGuard(capability)
-
-      expect(
-        await screen.findByText(
-          'Access to this area is managed by administrators and cannot be requested.',
-        ),
-      ).toBeVisible()
-      expect(screen.queryByRole('button', { name: 'Request access' })).not.toBeInTheDocument()
-      expect(screen.queryByText('Protected content')).not.toBeInTheDocument()
-      expect(apiMocks.listCapabilities).toHaveBeenCalledOnce()
-    },
-  )
-
-  it('falls back to the approved English explanation when the locale key is unavailable', async () => {
-    const bundle = structuredClone(
-      i18n.getResourceBundle('en', 'translation') as Record<string, unknown>,
-    )
-    i18n.removeResourceBundle('en', 'translation')
-    try {
-      apiMocks.listCapabilities.mockResolvedValueOnce([
-        { ...CATALOG_ENTRY, id: 'users.manage', sensitive: true, requestable: false },
-      ])
-      renderGuard('users.manage')
-      expect(
-        await screen.findByText(
-          'Access to this area is managed by administrators and cannot be requested.',
-        ),
-      ).toBeVisible()
-    } finally {
-      cleanup()
-      i18n.addResourceBundle('en', 'translation', bundle, true, true)
-    }
+  it("lists a scoped role's own menu, whatever else it holds", async () => {
+    state.scoped = 'fleet_reporter'
+    state.granted = new Set(['employees.view'])
+    renderGuard(<RequireCapability cap="vehicles.view"><div>Protected content</div></RequireCapability>)
+    const pages = within(await screen.findByRole('navigation', { name: 'Your pages' })).getAllByRole('link')
+    expect(pages.map((link) => link.getAttribute('href'))).toEqual(['/services', '/books'])
   })
 })

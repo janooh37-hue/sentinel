@@ -2,10 +2,13 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { MemoryRouter, useLocation } from 'react-router-dom'
 import { ErrorBoundary } from './error-boundary'
 import { api } from '../../lib/api'
 import type { ComponentProps } from 'react'
 import type * as FeedbackDialogModule from '@/components/feedback/FeedbackDialog'
+import { AuthContext, type AuthContextValue } from '@/lib/authContext'
 import { ERROR_MESSAGE_MAX, feedbackApi, type FeedbackMineDetail } from '@/lib/feedback'
 
 vi.mock('@/lib/i18n', () => ({
@@ -52,7 +55,7 @@ describe('ErrorBoundary', () => {
     )
     await userEvent.click(screen.getByRole('button', { name: 'feedback.entry.reportCrash' }))
 
-    expect(screen.getByText('errors.generic')).toBeInTheDocument()
+    expect(screen.getByText('errors.boundary.title')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'errors.boundary.reload' })).toBeVisible()
     expect(screen.queryByRole('button', { name: 'feedback.entry.reportCrash' })).not.toBeInTheDocument()
   })
@@ -64,15 +67,65 @@ describe('ErrorBoundary', () => {
       </ErrorBoundary>,
     )
     // Raw render errors are diagnostic data, not user-facing error text.
-    expect(screen.getByText('errors.generic')).toBeInTheDocument()
-    expect(screen.getByText('Something went wrong')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1, name: 'errors.boundary.title' })).toBeInTheDocument()
     expect(screen.queryByText('kaboom from test')).not.toBeInTheDocument()
+    // Usable without router, session or query client: plain links only.
+    expect(screen.getByRole('link', { name: 'helpPage.home' })).toHaveAttribute('href', '/')
+    expect(screen.getByText('feedback.faq.unsaved.q')).toBeVisible()
     // action buttons
     expect(screen.getByText('errors.boundary.copyDiagnostic')).toBeInTheDocument()
     expect(screen.getByText('errors.boundary.reload')).toBeInTheDocument()
     // crash report fired
     expect(api.postCrashReport).toHaveBeenCalledOnce()
     expect(api.postCrashReport).toHaveBeenCalledWith(expect.objectContaining({ message: 'kaboom from test' }))
+  })
+})
+
+describe('ErrorBoundary inside the shell', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks()
+    vi.spyOn(api, 'postCrashReport').mockResolvedValue(undefined as never)
+    vi.spyOn(feedbackApi, 'solutions').mockResolvedValue([])
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+  })
+
+  function renderShell(error: Error): void {
+    function Broken(): never { throw error }
+    function Pages(): React.JSX.Element {
+      const { pathname } = useLocation()
+      return (
+        <ErrorBoundary inShell resetKey={pathname}>
+          {pathname === '/broken' ? <Broken /> : <p>{`opened ${pathname}`}</p>}
+        </ErrorBoundary>
+      )
+    }
+    const auth = { status: 'anon', user: null } as unknown as AuthContextValue
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <AuthContext.Provider value={auth}>
+          <MemoryRouter initialEntries={['/broken']}><p>menu</p><Pages /></MemoryRouter>
+        </AuthContext.Provider>
+      </QueryClientProvider>,
+    )
+  }
+
+  it('keeps the menu, and opening another page clears the error', async () => {
+    renderShell(new Error('kaboom from test'))
+    expect(screen.getByText('menu')).toBeVisible()
+    expect(screen.getByRole('heading', { level: 1, name: 'errors.boundary.title' })).toBeVisible()
+    await userEvent.click(screen.getByRole('link', { name: 'Go to Dashboard' }))
+    expect(screen.getByText('opened /')).toBeVisible()
+    expect(screen.queryByText('errors.boundary.title')).not.toBeInTheDocument()
+  })
+
+  it.each([
+    'Failed to fetch dynamically imported module: https://gssg.invalid/assets/BooksPage.js',
+    'error loading dynamically imported module: https://gssg.invalid/assets/BooksPage.js',
+    'Importing a module script failed.',
+  ])('describes a page file that never arrived as a loading problem: %s', (message) => {
+    renderShell(new TypeError(message))
+    expect(screen.getByRole('heading', { level: 1, name: 'pageError.title' })).toBeVisible()
+    expect(screen.getByRole('button', { name: 'errors.boundary.reload' })).toBeVisible()
   })
 })
 

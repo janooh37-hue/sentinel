@@ -9,12 +9,15 @@ import { useQueries, useQuery } from '@tanstack/react-query'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { useContext, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link, useParams, useSearchParams } from 'react-router-dom'
+import { useParams, useSearchParams } from 'react-router-dom'
 
 import { siteToday } from '@/components/employees/useAttendanceAttention'
 import { Button } from '@/components/ui/button'
 import { usePrintFilename } from '@/hooks/usePrintFilename'
 import { api, ApiError } from '@/lib/api'
+import { NotFoundPage } from '@/pages/NotFoundPage'
+import { PageError } from '@/pages/PageError'
+import { nothingToShow } from '@/lib/keptRead'
 import { FormPapersNotice } from '@/components/stationery/FormPapersNotice'
 import { useFormPapers, useStationery } from '@/lib/useStationery'
 import { AuthContext } from '@/lib/authContext'
@@ -112,19 +115,8 @@ export function AttendancePrintPage(): React.JSX.Element {
   usePrintFilename(`${paperT('statementPrint.paper.attendanceTitle')} ${id} ${settings.from} ${settings.to}`)
 
   const backTo = `/employees/${encodeURIComponent(id)}?tab=attendance`
-  if (!capsLoading && !allowed) {
-    return (
-      <div className="mx-auto grid max-w-xl gap-4 px-6 py-16">
-        <h1 className="text-lg font-semibold text-primary">{t('statementPrint.attendanceTitle')}</h1>
-        <p role="alert" className="text-sm text-foreground">
-          {t('statementPrint.notAllowed')}
-        </p>
-        <Link to={backTo} className="text-sm font-medium text-primary underline underline-offset-4">
-          {t('statementPrint.backToAttendance')}
-        </Link>
-      </div>
-    )
-  }
+  if (!capsLoading && !allowed) return <NotFoundPage />
+  if (nothingToShow(employee)) return <PageError error={employee.error} retry={employee.refetch} />
 
   const range = (from: string, to: string, lang: string): string =>
     formatStatementRange(from, to, lang, '')
@@ -351,7 +343,14 @@ export function AttendancePrintPage(): React.JSX.Element {
           })}
         </SetupNotice>
       )}
-      {employee.isError && <SetupNotice tone="error">{t('statementPrint.employeeFailed')}</SetupNotice>}
+      {employee.isError && (
+        <SetupNotice
+          tone="error"
+          action={<Button variant="secondary" size="xs" onClick={() => void employee.refetch()}>{t('statementPrint.retry')}</Button>}
+        >
+          {t('statementPrint.employeeFailed')}
+        </SetupNotice>
+      )}
       <FormPapersNotice />
     </>
   )

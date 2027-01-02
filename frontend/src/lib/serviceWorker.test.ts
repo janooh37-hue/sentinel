@@ -8,7 +8,7 @@ function worker() {
   const offline = new Response('static bilingual connection page')
   const caches = {
     open: vi.fn().mockResolvedValue(cache), match: vi.fn().mockResolvedValue(offline),
-    keys: vi.fn().mockResolvedValue(['gssg-offline-v0', 'gssg-offline-v1', 'gssg-assets-v1', 'unrelated']),
+    keys: vi.fn().mockResolvedValue(['gssg-offline-v1', 'gssg-offline-v2', 'gssg-assets-v1', 'unrelated']),
     delete: vi.fn().mockResolvedValue(true),
   }
   const fetch = vi.fn().mockResolvedValue(new Response('online'))
@@ -35,22 +35,33 @@ describe('offline launch service worker', () => {
     expect(cache.add).toHaveBeenCalledExactlyOnceWith('/offline.html')
     handlers.activate({ waitUntil })
     await waitUntil.mock.calls[1][0]
-    expect(caches.delete).toHaveBeenCalledExactlyOnceWith('gssg-offline-v0')
+    expect(caches.delete).toHaveBeenCalledExactlyOnceWith('gssg-offline-v1')
   })
 
-  it('uses the static fallback only for thrown navigation failures and never stores HR pages', async () => {
+  it('uses the static fallback when the server cannot be reached or is down, and never stores HR pages', async () => {
     const { navigate, fetch, caches, cache, offline } = worker()
-    const failure = new Response('server error', { status: 503 })
-    fetch.mockResolvedValueOnce(failure)
-    const online = navigate('/employees')
-    expect(await online.mock.calls[0][0]).toBe(failure)
+    const missing = new Response('not found', { status: 404 })
+    fetch.mockResolvedValueOnce(missing)
+    expect(await navigate('/employees').mock.calls[0][0]).toBe(missing)
     expect(caches.match).not.toHaveBeenCalled()
+    fetch.mockResolvedValueOnce(new Response('bad gateway', { status: 502 }))
+    expect(await navigate('/employees').mock.calls[0][0]).toBe(offline)
     fetch.mockRejectedValueOnce(new TypeError('offline'))
-    const disconnected = navigate('/books/42')
-    expect(await disconnected.mock.calls[0][0]).toBe(offline)
-    expect(caches.match).toHaveBeenCalledExactlyOnceWith('/offline.html')
+    expect(await navigate('/books/42').mock.calls[0][0]).toBe(offline)
+    expect(caches.match).toHaveBeenCalledWith('/offline.html')
     expect(cache.put).not.toHaveBeenCalled()
     expect(caches.open).not.toHaveBeenCalled()
+  })
+
+  it('passes the server answer, or the failure, through when no fallback is stored', async () => {
+    const { navigate, fetch, caches } = worker()
+    caches.match.mockResolvedValue(undefined)
+    const down = new Response('bad gateway', { status: 502 })
+    fetch.mockResolvedValueOnce(down)
+    expect(await navigate('/employees').mock.calls[0][0]).toBe(down)
+    const failure = new TypeError('offline')
+    fetch.mockRejectedValueOnce(failure)
+    await expect(navigate('/employees').mock.calls[0][0]).rejects.toBe(failure)
   })
 
   it('leaves API and cross-origin navigations untouched', () => {

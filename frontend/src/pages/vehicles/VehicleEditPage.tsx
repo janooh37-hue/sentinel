@@ -25,6 +25,10 @@ import { EmptyState } from '@/components/ui/empty-state'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ApiError, api } from '@/lib/api'
+import { NotFoundPage } from '@/pages/NotFoundPage'
+import { PageError } from '@/pages/PageError'
+import { nothingToShow } from '@/lib/keptRead'
+import { DashboardAlert } from '@/components/dashboard/DashboardAlert'
 import type {
   VehicleFileRead,
   VehicleListItem,
@@ -177,35 +181,10 @@ function VehicleEditEditor({ vehicleId }: { vehicleId: number }): React.JSX.Elem
   const vehicle = vehicleQuery.data
   const sites = sitesQuery.data
 
-  if (notFound) {
-    return (
-      <div className="flex flex-1 flex-col items-center justify-center gap-3 bg-background p-6">
-        <EmptyState message={t('vehicles.vehicleNotFound')} description={t('vehicles.vehicleNotFoundDesc')} />
-        <Link to="/vehicles/edit" className="text-sm font-medium text-primary hover:underline">
-          {t('vehicles.selectVehicleToEdit')}
-        </Link>
-      </div>
-    )
-  }
-  // A transient site refresh must not unmount an editor with unsaved work.
-  const sitesDenied = sitesQuery.error instanceof ApiError &&
-    (sitesQuery.error.status === 401 || sitesQuery.error.status === 403)
-  if (vehicleQuery.isError || (sitesQuery.isError && (!sites || sitesDenied))) {
-    return (
-      <div className="flex flex-1 flex-col items-center justify-center gap-3 bg-background p-6">
-        <EmptyState
-          message={vehicleQuery.isError ? t('common.loadError') : t('vehicles.import.sitesLoadError')}
-          actionLabel={t('vehicles.retry')}
-          onAction={() => {
-            if (vehicleQuery.isError) void vehicleQuery.refetch()
-            if (sitesQuery.isError) void sitesQuery.refetch()
-          }}
-        />
-        <Link to="/vehicles/edit" className="inline-flex min-h-11 items-center text-sm font-medium text-primary hover:underline">
-          {t('vehicles.selectVehicleToEdit')}
-        </Link>
-      </div>
-    )
+  if (notFound) return <NotFoundPage />
+  const failed = [vehicleQuery, sitesQuery].filter(nothingToShow)
+  if (failed.length > 0) {
+    return <PageError error={failed[0].error} retry={() => Promise.all(failed.map((query) => query.refetch()))} />
   }
   if (!vehicle || !sites) {
     return (
@@ -232,17 +211,21 @@ function VehicleEditEditor({ vehicleId }: { vehicleId: number }): React.JSX.Elem
     )
   }
 
+  const stale = [vehicleQuery, sitesQuery].filter((query) => query.isError)
   return (
-    <EditorForm
-      vehicle={vehicle}
-      sites={sites}
-      fieldId={fieldId}
-      alertId={alertId}
-      onSaved={(saved) => {
-        toast.success(t('vehicles.vehicleUpdated'))
-        navigate(`/vehicles/${saved.id}`)
-      }}
-    />
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
+      {stale.length > 0 && <DashboardAlert className="m-3 shrink-0" message={t('common.refreshFailed')} onRetry={() => stale.forEach((query) => void query.refetch())} />}
+      <EditorForm
+        vehicle={vehicle}
+        sites={sites}
+        fieldId={fieldId}
+        alertId={alertId}
+        onSaved={(saved) => {
+          toast.success(t('vehicles.vehicleUpdated'))
+          navigate(`/vehicles/${saved.id}`)
+        }}
+      />
+    </div>
   )
 }
 

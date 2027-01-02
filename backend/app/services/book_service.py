@@ -1386,13 +1386,19 @@ def require_scoped_word_access(db: Session, user: User, book_id: int) -> Book:
 
 
 def may_author(db: Session, user: User, book: Book | None = None) -> bool:
-    """``books.edit``, or ``books.author`` on a paper the user created.
+    """``books.edit``, or a paper the user created, for a holder of ``books.author``
+    or ``books.create``. Whoever may start a paper may finish it, unless an
+    administrator denied ``books.author``.
 
     Without ``book``, whether the user may write papers at all. Record access is
     the caller's to check."""
-    return perm_service.has_capability(db, user, "books.edit") or (
-        perm_service.has_capability(db, user, "books.author")
-        and (book is None or book.created_by_user_id == user.id)
+    if perm_service.has_capability(db, user, "books.edit"):
+        return True
+    if book is not None and book.created_by_user_id != user.id:
+        return False
+    return perm_service.has_capability(db, user, "books.author") or (
+        perm_service.has_capability(db, user, "books.create")
+        and not perm_service.is_denied(db, user, "books.author")
     )
 
 
@@ -1442,10 +1448,11 @@ def require_unchanged(db: Session, book: Book, started_from: tuple[object, ...])
 
 
 def edits_only_own_papers(db: Session, user: User) -> bool:
-    """``books.author`` without ``books.edit``. Denying ``books.author`` to a role that
-    starts with it takes editing away, never the rules that come with it."""
+    """``books.author`` or ``books.create`` without ``books.edit``. Denying
+    ``books.author`` takes editing away, never the rules that come with it."""
     return not perm_service.has_capability(db, user, "books.edit") and (
         perm_service.has_capability(db, user, "books.author")
+        or perm_service.has_capability(db, user, "books.create")
         or "books.author" in default_caps_for_role(user.role)
     )
 

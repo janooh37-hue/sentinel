@@ -13,6 +13,7 @@ import type { ExtractionResponse } from '@/lib/extraction'
 import { toast } from '@/lib/toast'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { NotFoundPage } from '@/pages/NotFoundPage'
+import { PageError } from '@/pages/PageError'
 import { EmployeeLoadError } from './EmployeeLoadError'
 import { ACTIVITY_STATEMENT_QUERY } from './statement/statementModel'
 
@@ -89,9 +90,10 @@ function EmployeeEditRecord({ id }: { id: string }): React.JSX.Element {
   }
 
   if (detail.isPending) return <div className="p-6 text-muted-foreground">{t('common.loading')}</div>
-  if (detail.error instanceof ApiError && detail.error.status === 404) return <NotFoundPage />
-  const loadError = detail.error && <EmployeeLoadError error={detail.error} retry={() => void detail.refetch()} />
-  if (!detail.data || (detail.error instanceof ApiError && detail.error.status < 500)) return <>{loadError}</>
+  if (!detail.data || (detail.error instanceof ApiError && detail.error.status < 500)) {
+    return <PageError error={detail.error} retry={detail.refetch} />
+  }
+  const loadError = detail.error && <EmployeeLoadError retry={() => void detail.refetch()} />
   const employee = detail.data.employee
   const name = pickEmployeeName(employee, i18n.language)
   const otherName = i18n.language.startsWith('ar') ? employee.name_en : employee.name_ar

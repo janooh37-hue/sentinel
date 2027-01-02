@@ -708,17 +708,21 @@ for a role listed in it. A correspondent creates the General Book and the Report
 in `12/1`, `13/1` and `15/1`. It is a starting point: an administrator can grant one person more.
 
 **Own papers.** `books.author` is `books.edit` for papers the person created, and only for
-writing them: Word sessions and saves, revising, publishing a reviewed working copy, and the
-approver and reviewer pickers. The rule is `book_service.may_author`; `deps.require_paper_author`
-opens a route and `require_author_access` decides the paper. `BookRead.can_author` carries the
-answer to the frontend (`canAuthorBook`). Attachments, the signed copy, scan-back and shared
-addressees stay on `books.edit`, which could otherwise approve the author's own paper with
-any upload. Included papers, which other creators manage on their own papers, are closed to
-them as well (`require_included_papers_access`), since a change there alters a signed paper
-without a new approval. They attach files when creating a paper, or when revising a General
-Book in the app editor.
+writing them. `books.create` brings it, with its rules, so nobody reserves a number for a paper
+they cannot finish; denying `books.author` still wins, and then creating in Word is refused
+before a number is reserved. `GET /auth/me/capabilities` lists `books.author` for whoever has it
+this way. The permissions page shows that row on as well, and switching it off stores the denial;
+a temporary grant over a denial ends in the denial again. Writing means Word sessions and saves,
+revising, publishing a reviewed working copy, and the approver and reviewer pickers. The rule is
+`book_service.may_author`; `deps.require_paper_author` opens a route and `require_author_access`
+decides the paper. `BookRead.can_author` carries the answer to the frontend (`canAuthorBook`).
+Attachments, the signed copy, scan-back and shared addressees stay on `books.edit`, which could
+otherwise approve the author's own paper with any upload. Included papers, which other creators
+manage on their own papers, are closed to them as well (`require_included_papers_access`), since
+a change there alters a signed paper without a new approval. They attach files when creating a
+paper, or when revising a General Book in the app editor.
 
-**Own name.** A Report by someone with `books.author` and without `books.edit`
+**Own name.** A Report by someone with `books.author` or `books.create` and without `books.edit`
 (`book_service.signs_only_own_reports`, with every scoped role) is signed by their linked
 employee, with a saved signature, checked at creation and again at Finish
 (`word_book_service.require_own_signature`). Rendering a Report through

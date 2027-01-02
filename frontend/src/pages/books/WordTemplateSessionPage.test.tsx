@@ -12,6 +12,7 @@ import { WordTemplateSessionPage } from './WordTemplateSessionPage'
 
 void i18n.use(initReactI18next).init({ lng: 'ar', resources: { ar: { translation: ar } }, interpolation: { escapeValue: false } })
 vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn(), loading: vi.fn(() => 'loading-toast'), dismiss: vi.fn() } }))
+vi.mock('@/lib/authContext', async (load) => ({ ...(await load<object>()), useAuth: () => ({ status: 'authed', user: null }) }))
 vi.mock('@/lib/useCapabilities', () => ({ useCapabilities: () => ({ has: () => true }) }))
 vi.mock('@/pages/application/DocPdfCanvas', () => ({ default: ({ pdfUrl }: { pdfUrl: string }) => <div data-testid="paper" data-url={pdfUrl} /> }))
 const session: TemplateSessionRead = { id: 9, name: 'قالب.docx', token: 'tpl', filename: 'template.docx', word_url: 'ms-word:ofe|u|https://gssg.lan/dav/tpl/template.docx', dav_url: 'https://gssg.lan/dav/tpl/template.docx', created_at: '2026-10-12T10:00:00Z', last_put_at: null }
@@ -44,9 +45,18 @@ it('gates template Finish on a Word save, then installs it and returns to Record
 it('lets the user return to records when a bookmarked template session has expired', async () => {
   vi.spyOn(api, 'getTemplateSession').mockRejectedValue(new ApiError(404, 'TEMPLATE_SESSION_NOT_FOUND', 'stale session'))
   setup()
-  expect(await screen.findByRole('alert')).toHaveTextContent(ar.books.word.templateSessionNotFound)
-  await userEvent.click(screen.getByRole('button', { name: ar.books.record.back }))
+  expect(await screen.findByRole('heading', { level: 1, name: ar.notFound.title })).toBeVisible()
+  const pages = within(screen.getByRole('navigation', { name: ar.helpPage.pages })).getAllByRole('link')
+  await userEvent.click(pages.find((link) => link.getAttribute('href') === '/books')!)
   expect(await screen.findByText('books')).toBeVisible()
+})
+it('replaces a session that another tab finished with the unavailable page', async () => {
+  const qc = setup()
+  expect(await screen.findByRole('heading', { name: 'قالب' })).toBeVisible()
+  vi.spyOn(api, 'getTemplateSession').mockRejectedValue(new ApiError(404, 'TEMPLATE_SESSION_NOT_FOUND', 'finished'))
+  await qc.invalidateQueries({ queryKey: ['word-template-session', 9] })
+  expect(await screen.findByRole('heading', { level: 1, name: ar.notFound.title })).toBeVisible()
+  expect(screen.getByRole('navigation', { name: ar.helpPage.pages })).toBeVisible()
 })
 it('discards only after confirming the template-specific warning', async () => {
   const user = userEvent.setup()

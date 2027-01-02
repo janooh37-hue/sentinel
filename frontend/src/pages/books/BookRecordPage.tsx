@@ -42,7 +42,7 @@ import {
   type BookAnnotationRead,
 } from '@/lib/api'
 import { useAuth } from '@/lib/authContext'
-import { BOOKS_LEDGER_CAP, canAuthorBook, canOpenPapers, editsOnlyOwnPapers, RECORDS_CAP } from '@/lib/paperAccess'
+import { BOOKS_LEDGER_CAP, canAuthorBook, canOpenPapers, canStartWordPaper, editsOnlyOwnPapers, RECORDS_CAP } from '@/lib/paperAccess'
 import { scopedRoleOf } from '@/lib/scopedRole'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { useDecisionNotices } from '@/lib/useDecisionNotices'
@@ -77,6 +77,8 @@ import { bidi } from '@/lib/bidi'
 import { pickEmployeeName } from '@/lib/employeeName'
 import { useUrlOverlay } from '@/lib/urlState'
 import { NotFoundPage } from '@/pages/NotFoundPage'
+import { PageError } from '@/pages/PageError'
+import { DashboardAlert } from '@/components/dashboard/DashboardAlert'
 import { RECEIVED_STATUSES, SENT_STATUSES, approvalRecordUrl, isApprovalScope } from '@/lib/approvals'
 import type { ApprovalContext, ApprovalKind, ApprovalSort, ApprovalStatus } from '@/lib/approvals'
 
@@ -414,7 +416,7 @@ function BookRecordPageBody(): React.JSX.Element {
       .findAll({ queryKey: ['books', 'detail', bookId, ...(gone ? [effectiveVersionId ?? null] : [])] })
       .forEach((query) => query.setState({ data: undefined }))
   }, [qc, error, bookId, effectiveVersionId])
-  const canDerive = !isScopedRole && book?.access_scope === 'full' && has('books.create') && canOpenPapers(has)
+  const canDerive = !isScopedRole && book?.access_scope === 'full' && canStartWordPaper(has) && canOpenPapers(has)
   const canEdit = has('books.edit') && !!book?.can_write
   const canSubmitBook = has('books.submit') && !!book?.can_write
   // Filing a physically-signed scan back requires books.edit + documents.scan.
@@ -1166,7 +1168,8 @@ function BookRecordPageBody(): React.JSX.Element {
   // Banners yield the screen to the document in focus mode (desktop only).
   const hideBanners = focusMode
 
-  if (!Number.isFinite(bookId) || (error instanceof ApiError && error.status === 404)) {
+  // A record they may not open reads like one that does not exist.
+  if (!Number.isFinite(bookId) || (error instanceof ApiError && (error.status === 403 || error.status === 404))) {
     return <NotFoundPage />
   }
 
@@ -1191,30 +1194,7 @@ function BookRecordPageBody(): React.JSX.Element {
   }
 
   // A transient refresh failure must not unmount an open dialog or a half-written note.
-  if (isError && (!book || isFinalError(error))) {
-    return (
-      <div className="flex flex-1 flex-col items-center justify-center gap-4 bg-background p-6 text-center">
-        <X className="h-8 w-8 text-accent" strokeWidth={1.6} aria-hidden />
-        <p className="text-sm font-medium text-foreground">{t('books.record.loadError')}</p>
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => void refetch()}
-            className="inline-flex items-center gap-1.5 rounded-full bg-primary px-4 py-2 text-[0.85em] font-semibold text-primary-foreground transition-colors hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
-          >
-            {t('common.retry')}
-          </button>
-          <button
-            type="button"
-            onClick={back}
-            className="inline-flex items-center gap-1.5 rounded-full border border-hairline bg-surface px-4 py-2 text-[0.85em] font-medium text-foreground transition-colors hover:bg-surface-tinted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            {homeLabel}
-          </button>
-        </div>
-      </div>
-    )
-  }
+  if (isError && (!book || isFinalError(error))) return <PageError error={error} retry={refetch} />
 
   return (
     <div className={cn('flex min-w-0 flex-1 flex-col bg-background', isMobile ? 'overflow-y-auto' : 'overflow-hidden')}>
@@ -1226,6 +1206,7 @@ function BookRecordPageBody(): React.JSX.Element {
         @media (prefers-reduced-motion:reduce){.rec-live-node,.rec-live-rail{animation:none}}
       `}</style>
 
+      {isError && <DashboardAlert className="m-3 shrink-0" message={t('common.refreshFailed')} onRetry={refetch} />}
       <RecordHeader book={book} caps={caps} view={view} actions={actions} />
       {book && showFileSigned && (
         <RecordScanInput

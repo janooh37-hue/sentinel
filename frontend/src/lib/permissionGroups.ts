@@ -209,6 +209,15 @@ export function groupCapabilities(group: PermissionGroup): string[] {
   ]
 }
 
+/** "Create records" brings "Edit own papers" unless it is denied. So that row reads on with
+ *  it, and switching it off stores the denial. */
+export function withOwnPapers(access: AccessState, denied: boolean): AccessState {
+  if (!access.effective.has('books.create')) return access
+  const effective = new Set(access.effective)
+  if (!denied) effective.add('books.author')
+  return { ...access, effective, roleDefaults: new Set([...access.roleDefaults, 'books.author']) }
+}
+
 /** Effects are relative to the role, so choosing what the role already gives clears the setting. */
 export function permissionChange(
   capability: string,

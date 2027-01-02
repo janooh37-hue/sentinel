@@ -8,7 +8,6 @@ import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { DocumentViewerDialog } from '@/components/ui/document-viewer-dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
-import { EmptyState } from '@/components/ui/empty-state'
 import { IconAction } from '@/components/ui/icon-action'
 import { ApiError } from '@/lib/api'
 import { ARMORY_EDIT_CAP } from '@/lib/armory'
@@ -18,6 +17,8 @@ import { accessLost, certificateItem, courseName, TRAINING_MANAGE_CAP, TRAINING_
 import { useUrlOverlay } from '@/lib/urlState'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { NotFoundPage } from '@/pages/NotFoundPage'
+import { PageError } from '@/pages/PageError'
+import { DashboardAlert } from '@/components/dashboard/DashboardAlert'
 
 import { CourseDialog } from './CourseDialog'
 import { AddEmployeesDialog, CertificateDialog, MissedDaysDialog, ReturnDialog } from './EnrolmentDialogs'
@@ -31,17 +32,20 @@ export function CoursePage(): React.JSX.Element {
   const { t } = useTranslation()
   const query = useQuery({ ...trainingCourseQuery(id), enabled: Number.isSafeInteger(id) })
   if (!Number.isSafeInteger(id) || (query.error instanceof ApiError && query.error.status === 404)) return <NotFoundPage />
-  if (query.data && !accessLost(query.error)) return <Course key={query.data.id} course={query.data} />
+  if (query.data && !accessLost(query.error)) return <Course key={query.data.id} course={query.data} onRetry={query.isError ? query.refetch : undefined} />
+  if (query.isError) return <PageError error={query.error} retry={query.refetch} />
   return (
     <div className="flex-1 bg-background">
-      {query.isError
-        ? <EmptyState message={trainingErrorMessage(query.error)} actionLabel={t('common.retry')} onAction={() => void query.refetch()} />
-        : <p role="status" className="py-12 text-center text-sm text-muted-foreground">{t('common.loading')}</p>}
+      <p role="status" className="py-12 text-center text-sm text-muted-foreground">{t('common.loading')}</p>
     </div>
   )
 }
 
-function Course({ course }: { course: TrainingCourse }): React.JSX.Element {
+function Course({ course, onRetry }: {
+  course: TrainingCourse
+  /** The last refresh failed. */
+  onRetry?: () => unknown
+}): React.JSX.Element {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const { has } = useCapabilities()
@@ -69,6 +73,7 @@ function Course({ course }: { course: TrainingCourse }): React.JSX.Element {
           <ChevronLeft className="size-3.5 rtl:hidden" aria-hidden /><ChevronRight className="hidden size-3.5 rtl:block" aria-hidden />
           {t('training.title')}
         </Link>
+        {onRetry && <DashboardAlert className="mb-3" message={t('common.refreshFailed')} onRetry={onRetry} />}
         <header className="mb-5 flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
             <h1 className="text-[1.4em] font-bold leading-snug wrap-anywhere"><bdi>{title}</bdi></h1>

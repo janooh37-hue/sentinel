@@ -14,7 +14,8 @@ import { ArrowLeft, Check, CheckCheck, ChevronLeft, ChevronRight, CornerUpLeft, 
 import type { WordReopenTrigger } from '@/components/books/BookWordActions'
 import { DocumentState } from '@/components/books/DocumentState'
 import { Button } from '@/components/ui/button'
-import { EmptyState } from '@/components/ui/empty-state'
+import { PageError } from '@/pages/PageError'
+import { nothingToShow } from '@/lib/keptRead'
 import { Hint } from '@/components/ui/hint'
 import { IconAction } from '@/components/ui/icon-action'
 import { api, type ApprovalLogItem } from '@/lib/api'
@@ -320,20 +321,7 @@ function SignRun(): React.JSX.Element {
     )
   }
 
-  if (snapshotQuery.isError) {
-    return (
-      <div className="flex h-full w-full flex-col overflow-y-auto px-3 pb-6 pt-3 sm:px-6 sm:pt-5">
-        <div className="rounded-2xl border border-hairline bg-surface py-12">
-          <EmptyState
-            icon={CheckCheck}
-            message={t('books.approvals.loadError')}
-            actionLabel={t('common.retry')}
-            onAction={() => void snapshotQuery.refetch()}
-          />
-        </div>
-      </div>
-    )
-  }
+  if (nothingToShow(snapshotQuery)) return <PageError error={snapshotQuery.error} retry={snapshotQuery.refetch} />
 
   if (!current) {
     const counts = { signed: 0, returned: 0, rejected: 0, forwarded: 0, unavailable: 0 }

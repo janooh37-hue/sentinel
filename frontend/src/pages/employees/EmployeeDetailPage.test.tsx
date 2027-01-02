@@ -311,7 +311,7 @@ test('a 503 offers retry on the requested tab rather than claiming the file is m
   vi.mocked(api.getEmployeeDetail).mockRejectedValueOnce(new ApiError(503, 'UNAVAILABLE', ''))
     .mockResolvedValueOnce(detail as never)
   renderPage('/employees/G100?tab=documents')
-  expect(await screen.findByRole('alert')).toHaveTextContent('employees.activity.employeeLoadError')
+  expect(await screen.findByRole('alert')).toHaveTextContent('pageError.title')
   fireEvent.click(screen.getByRole('button', { name: 'common.retry' }))
   expect(await screen.findByTestId('tab-chips')).toHaveAttribute('data-active', 'documents')
 })

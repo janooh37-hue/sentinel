@@ -470,7 +470,7 @@ describe('AuthProvider form drafts', () => {
     vi.spyOn(api, 'authMe').mockRejectedValue(error)
     start()
 
-    await screen.findByRole('button', { name: 'anon' })
+    await screen.findByRole('button', { name: 'unknown' })
     expect(stored()).not.toBeNull()
   })
 })
