@@ -3,7 +3,8 @@
 import runpy
 from pathlib import Path
 
-scope = runpy.run_path(str(Path(__file__).resolve().parents[2] / "scripts/ci_scope.py"))["scope"]
+_ci_scope = runpy.run_path(str(Path(__file__).resolve().parents[2] / "scripts/ci_scope.py"))
+scope, windows_changed = _ci_scope["scope"], _ci_scope["windows_changed"]
 
 
 def test_canonical_push_and_unrecognized_pr_inputs_run_every_lane():
@@ -29,3 +30,9 @@ def test_scopes_combine_and_never_downgrade_a_required_suite():
         assert scope("pull_request", [path]) == ("full", True, False), path
     assert scope("pull_request", [browser, "scripts/mng.ps1"]) == ("shared", True, True)
     assert scope("pull_request", ["docs/adr/0011-deploy.md"]) == ("none", False, False)
+
+
+def test_paid_windows_machines_run_only_for_what_the_mng_suites_read():
+    for path in ("scripts/mng.ps1", ".github/rulesets/main.json", "scripts/ci_scope.py"):
+        assert windows_changed(["README.md", path]), path
+    assert not windows_changed(["backend/app/main.py", "requirements.txt", "scripts/unshipped.sh"])
