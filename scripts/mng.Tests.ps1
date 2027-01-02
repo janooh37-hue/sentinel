@@ -818,12 +818,15 @@ Describe 'mng readiness and assets' {
             Set-Content -LiteralPath (Join-Path $script:DistDir 'index.html') -Value "<script src=`"/assets/index-$generation.js`"></script>"
             Set-Content -LiteralPath (Join-Path $assets "index-$generation.js") -Value $generation
             Set-Content -LiteralPath (Join-Path $assets "lazy-$generation.js") -Value $generation
+            Set-Content -LiteralPath (Join-Path $assets "lazy-$generation.js.map") -Value $generation
             $bundle = Get-MngBundleEvidence $script:DistDir
             Publish-Frontend $bundle
             (Test-MngBundleEvidence $script:StaticDir $bundle) | Should Be $true
         }
         (Test-Path -LiteralPath (Join-Path $script:StaticDir 'assets/lazy-aaaaaaaa.js')) | Should Be $false
         (Test-Path -LiteralPath (Join-Path $script:StaticDir 'assets/lazy-bbbbbbbb.js')) | Should Be $true
+        (Test-Path -LiteralPath (Join-Path $script:StaticDir 'assets/lazy-aaaaaaaa.js.map')) | Should Be $false
+        (Test-Path -LiteralPath (Join-Path $script:StaticDir 'assets/lazy-bbbbbbbb.js.map')) | Should Be $true
         Remove-Item -LiteralPath (Join-Path $script:StaticDir 'assets/lazy-cccccccc.js')
         (Test-MngBundleEvidence $script:StaticDir $bundle) | Should Be $false
     }

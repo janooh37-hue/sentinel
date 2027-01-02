@@ -41,10 +41,13 @@ export default defineConfig({
       },
     },
   },
+  // Workers are built apart from the pages and need the rule below repeated.
+  worker: { rollupOptions: { output: { sourcemapExcludeSources: true } } },
   build: {
     outDir: 'dist',
     emptyOutDir: true,
-    sourcemap: false,
+    // Maps without source text, for backend/app/core/source_maps.py. Never served.
+    sourcemap: 'hidden',
     rollupOptions: {
       input: {
         main: fileURLToPath(new URL('./index.html', import.meta.url)),
@@ -52,6 +55,7 @@ export default defineConfig({
         portal: fileURLToPath(new URL('./portal.html', import.meta.url)),
       },
       output: {
+        sourcemapExcludeSources: true,
         // Split the heavy, rarely-changing vendor deps out of the shared
         // `index` chunk so they cache independently of app code. Lazy route
         // chunks (App.tsx `lazy()`) are unaffected — these only carve the

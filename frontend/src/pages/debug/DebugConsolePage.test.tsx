@@ -14,7 +14,7 @@ it('requires a fresh review after redaction and separates copying from a live di
   vi.spyOn(debugApi, 'overview').mockReturnValue(new Promise(() => {}))
   vi.spyOn(debugApi, 'issues').mockResolvedValue([{
     id: 'issue', source: 'app', level: 'ERROR', logger: 'test', title: 'Sample error', count: 1,
-    first_seen: null, last_seen: null, sample: { ts: null, level: 'ERROR', logger: 'test', msg: 'Example' },
+    first_seen: null, last_seen: null, sample: { ts: null, level: 'ERROR', logger: 'test', msg: 'Example', at: 'src/pages/Example.tsx:12' },
   }])
   vi.spyOn(debugApi, 'ai').mockResolvedValue({ engines: ['codex'], runs_as: null })
   vi.spyOn(debugApi, 'prompt').mockResolvedValue({ prompt: 'Private details' })
@@ -23,6 +23,7 @@ it('requires a fresh review after redaction and separates copying from a live di
   render(<QueryClientProvider client={new QueryClient()}><DebugConsolePage /></QueryClientProvider>)
   await user.click(screen.getByRole('tab', { name: new RegExp(i18n.t('debug.tabs.issues')) }))
   await user.click(await screen.findByText('Sample error'))
+  expect(screen.getByText('src/pages/Example.tsx:12')).toBeInTheDocument()
   await user.click(screen.getByRole('button', { name: i18n.t('debug.ai.copy') }))
   const text = await screen.findByDisplayValue('Private details')
   const copy = within(screen.getByRole('dialog')).getByRole('button', { name: i18n.t('debug.copy') })

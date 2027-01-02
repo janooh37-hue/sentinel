@@ -58,6 +58,19 @@ def test_missing_asset_has_no_cache_header(monkeypatch, tmp_path):
     assert "immutable" not in r.headers.get("Cache-Control", "")
 
 
+def test_source_maps_are_never_served(monkeypatch, tmp_path):
+    client = _client(monkeypatch, tmp_path)
+    assets = tmp_path / "static" / "assets"
+    # Windows drops a trailing dot or space and reads ``::$DATA`` as the same file.
+    for ending in ("map", "MAP", "map.", "map ", "map::$DATA"):
+        (assets / f"app-abc123.js.{ending}").write_text("secret map")
+        assert client.get(f"/assets/app-abc123.js.{ending}").status_code == 404, ending
+    # Windows also opens the folder under another spelling, past the /assets mount.
+    for name in ("copy.js.map", "copy.js.map::$DATA"):
+        (tmp_path / "static" / name).write_text("secret map")
+        assert "secret map" not in client.get(f"/{name}").text, name
+
+
 def test_index_html_revalidates(monkeypatch, tmp_path):
     r = _client(monkeypatch, tmp_path).get("/")
     assert r.status_code == 200

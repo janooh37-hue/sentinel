@@ -531,6 +531,7 @@ function IssueRow({ issue, ai }: { issue: DebugIssue; ai: Ai }): React.JSX.Eleme
           <span className={`block truncate ${mono}`} dir="ltr">{issue.title}</span>
           <span className="block text-[0.8em] text-muted-foreground" dir="ltr">
             {issue.logger} · {issue.source} · {t('debug.issues.last')} {issue.last_seen ?? '?'}
+            {typeof issue.sample.at === 'string' ? <span className={`block truncate ${mono}`}>{issue.sample.at}</span> : null}
           </span>
         </span>
         <ChevronDown className={`h-4 w-4 shrink-0 transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden />

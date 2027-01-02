@@ -36,7 +36,8 @@ from app import __version__
 from app.api.deps import get_current_user, require_capability
 from app.api.errors import AppError
 from app.config import PROJECT_ROOT, get_settings
-from app.core.git_info import git
+from app.core import source_maps
+from app.core.git_info import app_commit, git
 from app.db.models import User
 from app.db.session import get_db
 from app.services import scheduler_service
@@ -202,6 +203,8 @@ def _fingerprint(rec: dict[str, Any]) -> tuple[str, str]:
     msg = str(rec.get("msg", "")).splitlines()[0][:300] if rec.get("msg") else ""
     exc_tail = str(rec.get("exc", "")).strip().splitlines()[-1:] or [""]
     shape = msg + "|" + exc_tail[0]
+    if isinstance(rec.get("at"), str):  # The same words from two places are two issues.
+        shape += "|" + rec["at"]
     for pat, repl in _NOISE:
         shape = pat.sub(repl, shape)
     key = f"{rec.get('logger')}|{shape}"
@@ -694,11 +697,18 @@ def client_error(
     payload: ClientError, user: Annotated[User, Depends(get_current_user)]
 ) -> Response:
     # ponytail: no rate limit; the frontend dedupes per page load. Add one if a user floods logs.
+    stack, at = source_maps.translate(payload.stack)
     client_log.warning(
         "browser %s: %s",
         payload.kind,
         payload.message,
-        extra={"page": payload.url, "stack": payload.stack, "user_id": user.id},
+        extra={
+            "page": payload.url,
+            "stack": stack,
+            "user_id": user.id,
+            "at": at,
+            "rev": app_commit(),
+        },
     )
     return Response(status_code=204)
 
