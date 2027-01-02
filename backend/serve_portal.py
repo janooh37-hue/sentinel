@@ -26,12 +26,15 @@ PORT = 8767
 
 
 def build_config() -> uvicorn.Config:
+    from app.logging import QUIET_LOGGERS
+
     # Only stderr, which the service writes to portal-stderr.log: gssg.log belongs to the
     # staff app, and two programs must not rotate one file.
     logs = copy.deepcopy(LOGGING_CONFIG)
     logs["formatters"]["default"]["fmt"] = "%(asctime)s %(levelname)s %(name)s: %(message)s"
     logs["formatters"]["default"]["use_colors"] = False
     logs["root"] = {"handlers": ["default"], "level": "WARNING"}
+    logs["loggers"].update({name: {"level": "WARNING"} for name in QUIET_LOGGERS})
     return uvicorn.Config(
         "app.portal_main:create_portal_app",
         factory=True,
